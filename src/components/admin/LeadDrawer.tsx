@@ -9,6 +9,7 @@ import { leadService, demoService, errorMessage } from '../../services/api';
 import SendPackPanel from './SendPackPanel';
 import { batchService } from '../../services/api';
 import AssistantPanel from './AssistantPanel';
+import WhatsAppChat from './WhatsAppChat';
 import { can } from '../../lib/permissions';
 import { FOLLOW_UP_CHOICES, dateInDays, formatBooked, isoDate } from '../../lib/followUp';
 import FollowUpFlow from './FollowUpFlow';
@@ -492,6 +493,14 @@ const LeadDrawer: React.FC<Props> = ({ leadId, currentUser, options, staff, onCl
                       )}
                     </section>
                   )}
+
+                  {/* The conversation itself, first: what the student said is what everything else answers. */}
+                  <WhatsAppChat
+                    key={lead.id}
+                    leadId={lead.id}
+                    canEdit={canEdit && !lead.optedOut}
+                    onChanged={() => { leadService.detail(lead.id).then(applyDetail).catch(() => {}); }}
+                  />
 
                   <AssistantPanel
                     leadId={lead.id}

@@ -13,6 +13,9 @@ vi.mock('../services/api', () => ({
   // The assistant hides itself when unavailable, which is what these tests want.
   // The send panel reads the media library; an empty one keeps these tests about the pack.
   assetService: { list: vi.fn().mockResolvedValue([]) },
+  // The WhatsApp chat panel; an empty conversation keeps these tests about the drawer.
+  chatService: { get: vi.fn().mockResolvedValue({ messages: [], windowOpen: false, aiOn: false, aiPaused: false, channel: 'Manual WhatsApp' }),
+                 send: vi.fn(), pauseAi: vi.fn() },
   assistantService: { available: vi.fn().mockResolvedValue(false), suggestGrade: vi.fn(), summarise: vi.fn(), draft: vi.fn() },
   userService: { getAssignable: vi.fn() },
   demoService: { book: vi.fn() },
@@ -180,7 +183,8 @@ describe('Send pack', () => {
     }));
     openDrawer();
     expect(await screen.findByText(/window closed · template only/i)).toBeInTheDocument();
-    expect(screen.getByText(/24 hours/)).toBeInTheDocument();
+    // The pack panel's own explanation (the chat above it has its own note about the window).
+    expect(screen.getByText(/has not messaged in over 24 hours/)).toBeInTheDocument();
   });
 
   it('lets the counsellor edit the message and drop an attachment', async () => {

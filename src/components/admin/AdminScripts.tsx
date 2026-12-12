@@ -6,6 +6,7 @@ import { leadService, errorMessage } from '../../services/api';
 import { EditablePackDTO, AssetSummaryDTO, UserResponseDTO } from '../../dtos';
 import SectionIntro from './SectionIntro';
 import WhatsAppConnection from './WhatsAppConnection';
+import AiReplySettings from './AiReplySettings';
 
 /**
  * Editing what gets sent to students.
@@ -102,6 +103,9 @@ const AdminScripts: React.FC<Props> = () => {
       {/* What carries these messages, and whether it works. Above the scripts themselves
           because editing the wording is pointless if nothing can send it. */}
       <WhatsAppConnection />
+
+      {/* What the AI says on WhatsApp. Admins only; hidden for everyone else. */}
+      <AiReplySettings />
 
       <AnimatePresence>
         {loadError && (

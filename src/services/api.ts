@@ -44,7 +44,8 @@ import {
   StaffUserDTO,
   CreateUserDTO,
   AuditEntryDTO,
-  RoleName
+  RoleName,
+  AiReplySettingsDTO, AiReplyViewDTO, AiPreviewDTO, ChatViewDTO, ChatSendResultDTO,
 } from '../dtos';
 
 export const backendUrl = import.meta.env.VITE_BACKEND_URL || '';
@@ -392,3 +393,22 @@ export const settingsService = {
 };
 
 export default api;
+
+
+/** The WhatsApp AI's settings. Admin only; the screen hides itself for anyone else. */
+export const aiReplyService = {
+  get: () => api.get<AiReplyViewDTO>('/settings/ai-reply').then(res => res.data),
+  save: (settings: AiReplySettingsDTO) =>
+    api.put<AiReplyViewDTO>('/settings/ai-reply', settings).then(res => res.data),
+  preview: (message: string, settings: AiReplySettingsDTO) =>
+    api.post<AiPreviewDTO>('/settings/ai-reply/preview', { message, settings }).then(res => res.data),
+};
+
+/** One student's WhatsApp conversation, and replying in it from the CRM. */
+export const chatService = {
+  get: (leadId: string) => api.get<ChatViewDTO>(`/leads/${leadId}/whatsapp`).then(res => res.data),
+  send: (leadId: string, text: string) =>
+    api.post<ChatSendResultDTO>(`/leads/${leadId}/whatsapp`, { text }).then(res => res.data),
+  pauseAi: (leadId: string, paused: boolean) =>
+    api.patch<ChatViewDTO>(`/leads/${leadId}/ai`, { paused }).then(res => res.data),
+};

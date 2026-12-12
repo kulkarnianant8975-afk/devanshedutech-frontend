@@ -69,6 +69,8 @@ export type OutcomeName =
   | 'READY_TO_ENROL' | 'NOT_INTERESTED' | 'WRONG_NUMBER';
 
 export interface LeadDTO {
+  /** A counsellor switched the WhatsApp AI off for this student. */
+  aiPaused?: boolean;
   id: string;
   fullName: string;
   email?: string;
@@ -763,4 +765,56 @@ export interface AssetDTO {
   /** Only links this application serves can be observed being opened. */
   tracked?: boolean;
   active?: boolean;
+}
+
+
+/** What the WhatsApp AI knows and how it behaves, edited under Message Scripts. */
+export interface AiReplySettingsDTO {
+  enabled: boolean;
+  answerFirstMessage: boolean;
+  knowledge: string;
+  instructions: string;
+  handoverTopics: string;
+  quietHours: number;
+  maxPerDay: number;
+}
+
+export interface AiReplyViewDTO {
+  settings: AiReplySettingsDTO;
+  defaults: AiReplySettingsDTO;
+  catalogueWarnings: string[];
+  geminiConfigured: boolean;
+}
+
+export interface AiPreviewDTO {
+  reply: string;
+  handoff: boolean;
+}
+
+export type ChatKind = 'student' | 'counsellor' | 'ai' | 'automatic' | 'note';
+
+export interface ChatMessageDTO {
+  id: string;
+  kind: ChatKind;
+  text?: string | null;
+  label?: string | null;
+  by?: string | null;
+  at: string;
+  status?: string | null;
+}
+
+export interface ChatViewDTO {
+  messages: ChatMessageDTO[];
+  windowOpen: boolean;
+  windowClosesAt?: string | null;
+  aiOn: boolean;
+  aiPaused: boolean;
+  channel: string;
+}
+
+export interface ChatSendResultDTO {
+  sent: boolean;
+  detail: string;
+  handoffUrl?: string | null;
+  chat: ChatViewDTO;
 }
