@@ -1,3 +1,4 @@
+import DemoRegistrationCTA from '../components/DemoRegistrationCTA';
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -160,6 +161,7 @@ const CourseLanding: React.FC = () => {
           initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }}
           className="md:col-span-2"
         >
+          <DemoRegistrationCTA courseName={course.name} detailed />
           <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm md:sticky md:top-24">
             {sent ? (
               <div className="text-center py-4">

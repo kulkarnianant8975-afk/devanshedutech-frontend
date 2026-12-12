@@ -9,6 +9,7 @@ const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const location = useLocation();
+  const solid = scrolled || location.pathname !== '/' || isOpen;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -29,13 +30,13 @@ const Navbar = () => {
   return (
     <nav
       className={`fixed w-full z-50 transition-all duration-300 ${
-        scrolled ? 'bg-white shadow-md py-2' : 'bg-transparent py-4'
+        scrolled ? 'bg-white shadow-md py-2' : solid ? 'bg-white py-4' : 'bg-transparent py-4'
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center">
           <Link to="/" className="flex items-center">
-            <Logo variant={scrolled ? 'dark' : 'light'} />
+            <Logo variant={solid ? 'dark' : 'light'} />
           </Link>
 
           {/* Desktop Nav */}
@@ -45,7 +46,7 @@ const Navbar = () => {
                 key={link.name}
                 to={link.path}
                 className={`text-sm font-medium transition-colors hover:text-primary ${
-                  scrolled 
+                  solid
                     ? (location.pathname === link.path ? 'text-primary' : 'text-secondary')
                     : (location.pathname === link.path ? 'text-primary' : 'text-white')
                 }`}
@@ -64,8 +65,11 @@ const Navbar = () => {
           {/* Mobile Menu Button */}
           <div className="md:hidden flex items-center">
             <button
+              aria-label={isOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={isOpen}
+              aria-controls="mobile-navigation"
               onClick={() => setIsOpen(!isOpen)}
-              className={`transition-colors ${scrolled ? 'text-secondary' : 'text-white'} hover:text-primary`}
+              className={`transition-colors ${solid ? 'text-secondary' : 'text-white'} hover:text-primary`}
             >
               {isOpen ? <X size={28} /> : <Menu size={28} />}
             </button>
@@ -80,6 +84,7 @@ const Navbar = () => {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
+            id="mobile-navigation"
             className="md:hidden bg-white border-t"
           >
             <div className="px-4 pt-2 pb-6 space-y-1">

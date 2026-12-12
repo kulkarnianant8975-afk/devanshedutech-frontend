@@ -24,6 +24,7 @@ export interface CourseResponseDTO {
 
 // Lead DTOs
 export interface LeadRequestDTO {
+  whatsappConsent?: boolean;
   fullName: string;
   email?: string;
   mobileNumber: string;
@@ -746,6 +747,7 @@ export interface WhatsAppTestDTO {
 
 /** Something a counsellor can attach to a message: a brochure, a video, a form link. */
 export interface AssetDTO {
+  coverUrl?: string | null;
   id: string;
   key: string;
   name: string;

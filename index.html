@@ -24,7 +24,10 @@ fbq('track','PageView');
 </script>
 <!-- End Meta Pixel -->
     <meta name="description" content="Join Devansh Edutech for expert-led technical classes. Master full-stack development, Java, and DevOps with industry professionals." />
-    <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+    <!-- No crossorigin: <img> requests are not CORS requests, so a crossorigin connection is
+         opened and then never used for the course pictures. -->
+    <link rel="preconnect" href="https://res.cloudinary.com" />
+    <link rel="preconnect" href="https://images.unsplash.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
     <title>Devansh Edutech | Premium IT Courses</title>
   </head>

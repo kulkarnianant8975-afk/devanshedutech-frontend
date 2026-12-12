@@ -365,7 +365,7 @@ const AdminReviews: React.FC<Props> = ({ currentUser }) => {
                 </div>
 
                 <div>
-                  <label className={label} htmlFor="rv-photo">Photo <span className="font-normal text-gray-400">optional</span></label>
+                  <label className={label} htmlFor="rv-photo">Photo / video cover <span className="font-normal text-gray-400">optional</span></label>
                   <div className="flex items-center gap-3">
                     {form.imageUrl && (
                       <img src={resolveImageUrl(form.imageUrl, 120)} alt=""
@@ -384,13 +384,13 @@ const AdminReviews: React.FC<Props> = ({ currentUser }) => {
                   {videos.length > 0 && (
                     <select
                       aria-label="Choose a video from the Media Library"
-                      value={videos.some(v => `/api/assets/${v.id}/download` === form.videoUrl)
+                      value={videos.some(v => v.url === form.videoUrl)
                         ? form.videoUrl : ''}
                       onChange={e => setForm({ ...form, videoUrl: e.target.value })}
                       className={`${field} bg-white mb-2`}>
                       <option value="">Choose from the Media Library…</option>
                       {videos.map(v => (
-                        <option key={v.id} value={`/api/assets/${v.id}/download`}>
+                        <option key={v.id} value={v.url}>
                           {v.name}{v.sizeLabel ? ` · ${v.sizeLabel}` : ''}
                         </option>
                       ))}
@@ -398,7 +398,8 @@ const AdminReviews: React.FC<Props> = ({ currentUser }) => {
                   )}
                   <input id="rv-video" value={form.videoUrl}
                     onChange={e => setForm({ ...form, videoUrl: e.target.value })}
-                    placeholder="…or paste a YouTube or Drive link" className={field} />
+                    placeholder="…or paste a YouTube or Google Drive file link" className={field} />
+                  <p className="mt-1 text-xs text-gray-500">For Drive, share the video with Anyone with the link → Viewer. Paste a file link, not a folder.</p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">

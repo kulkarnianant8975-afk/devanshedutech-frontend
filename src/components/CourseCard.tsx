@@ -1,10 +1,11 @@
+import DemoRegistrationCTA from './DemoRegistrationCTA';
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { Clock, Download, ArrowRight } from 'lucide-react';
 import { Course } from '../data/courses';
 import BrochureModal from './BrochureModal';
-import { resolveImageUrl } from '../utils/imageUtils';
+import { resolveImagePlaceholder, resolveImageSrcSet, resolveImageUrl } from '../utils/imageUtils';
 
 interface CourseCardProps {
   course: Course;
@@ -30,6 +31,8 @@ const CourseCard: React.FC<CourseCardProps> = ({ course, index = 0 }) => {
   const [imageBroken, setImageBroken] = useState(false);
   const showImage = Boolean(course.image) && !imageBroken;
   const eager = index < ABOVE_THE_FOLD;
+  const placeholder = resolveImagePlaceholder(course.image);
+  const srcSet = resolveImageSrcSet(course.image, [400, 600, 800]);
 
   return (
     <>
@@ -40,15 +43,25 @@ const CourseCard: React.FC<CourseCardProps> = ({ course, index = 0 }) => {
       <div className="relative h-48 overflow-hidden bg-gray-100">
         {showImage ? (
           <>
-            {isImageLoading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-gray-50 animate-pulse">
-                <div className="w-12 h-12 rounded-full border-2 border-primary/10 border-t-primary animate-spin" />
-              </div>
+            {/* A tiny blurred copy of the same picture, painted at once. The card shows the
+                image's colours immediately instead of a spinner on an empty box, and the real
+                image fades in over it. */}
+            {isImageLoading && placeholder && (
+              <img
+                src={placeholder}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl"
+              />
             )}
-            <img 
-              // 600px covers the card at 2x on a phone; the slot itself is nowhere near that.
-              src={resolveImageUrl(course.image, 600)} 
-              alt={course.name} 
+            <img
+              src={resolveImageUrl(course.image, 600)}
+              // Phones pick the 400px copy; a wide screen at 2x picks 600 or 800.
+              srcSet={srcSet || undefined}
+              sizes="(max-width: 640px) 92vw, (max-width: 1024px) 46vw, 300px"
+              width={600}
+              height={384}
+              alt={course.name}
               onLoad={() => setIsImageLoading(false)}
               onError={() => { setImageBroken(true); setIsImageLoading(false); }}
               // The first row is the page. Deferring those is asking the browser to wait before
@@ -56,14 +69,16 @@ const CourseCard: React.FC<CourseCardProps> = ({ course, index = 0 }) => {
               loading={eager ? 'eager' : 'lazy'}
               fetchPriority={eager ? 'high' : 'auto'}
               decoding="async"
-              className={`w-full h-full object-cover transition-all duration-700 group-hover:scale-110 ${
-                isImageLoading ? 'opacity-0 scale-95 blur-sm' : 'opacity-100 scale-100 blur-0'
+              className={`relative w-full h-full object-cover transition-[opacity,transform] duration-200 group-hover:scale-110 ${
+                isImageLoading ? 'opacity-0' : 'opacity-100'
               }`}
             />
           </>
         ) : (
-          <div className="w-full h-full bg-orange-50 flex items-center justify-center">
-            <Icon size={48} className="text-primary/20" />
+          // No picture yet: a deliberate brand tile rather than an empty box that looks broken.
+          <div className="w-full h-full bg-[#111111] flex flex-col items-center justify-center gap-2">
+            <span aria-hidden="true" className="font-black italic text-4xl tracking-tight text-primary">&lt;/&gt;</span>
+            <span className="text-white/80 text-sm font-semibold px-6 text-center line-clamp-2">{course.name}</span>
           </div>
         )}
         <div className="absolute top-4 right-4">
@@ -116,6 +131,7 @@ const CourseCard: React.FC<CourseCardProps> = ({ course, index = 0 }) => {
             </button>
           </div>
         </div>
+        <DemoRegistrationCTA courseName={course.name} />
         <div className="h-1 w-0 bg-primary group-hover:w-full transition-all duration-500" />
       </motion.div>
 

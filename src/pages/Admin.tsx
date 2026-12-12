@@ -1,3 +1,5 @@
+import AdminPaidDemos from '../components/admin/AdminPaidDemos';
+import { errorMessage } from '../services/api';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -119,24 +121,14 @@ const Admin = () => {
     setAuthError('');
     setIsLoggingIn(true);
     try {
-      console.log(`Attempting ${isRegisterMode ? 'registration' : 'login'} for ${email}`);
-      if (isRegisterMode) {
-        const res = await authService.register({ email, password, displayName });
-        console.log('Registration response:', res);
-      } else {
-        const res = await authService.login({ email, password });
-        console.log('Login response:', res);
-      }
-      
-      console.log('Fetching current user after auth...');
-      const currentUser = await authService.getMe();
-      console.log('Current user after auth:', currentUser);
-      
+      const currentUser = isRegisterMode
+        ? await authService.register({ email, password, displayName })
+        : await authService.login({ email, password });
+
       setUser(currentUser);
       setHasAccess(canAccessPortal(currentUser));
     } catch (error: any) {
-      console.error('Local auth error:', error);
-      setAuthError(error.response?.data?.error || 'Authentication failed');
+      setAuthError(errorMessage(error, 'Authentication failed. Please try again.'));
     } finally {
       setIsLoggingIn(false);
     }
@@ -246,6 +238,7 @@ const Admin = () => {
     { id: 'dashboard',       label: 'Dashboard',       icon: LayoutDashboard, show: can(user, 'REPORT_VIEW') },
     { id: 'board',           label: 'Pipeline',        icon: Columns3,        show: can(user, 'LEAD_VIEW_ALL') || can(user, 'LEAD_VIEW_OWN') },
     { id: 'leads',           label: 'Student Leads',   icon: Users,           show: can(user, 'LEAD_VIEW_ALL') || can(user, 'LEAD_VIEW_OWN') },
+    { id: 'demo_fees', label: 'Paid Demos', icon: CalendarDays, show: canAny(user, 'LEAD_VIEW_ALL', 'LEAD_VIEW_OWN') },
     { id: 'demos',           label: 'Demos',           icon: CalendarDays,    show: can(user, 'LEAD_VIEW_ALL') || can(user, 'LEAD_VIEW_OWN') },
     { id: 'activity',        label: 'Follow-up log',   icon: History,         show: canAny(user, 'LEAD_VIEW_ALL', 'LEAD_VIEW_OWN') },
     { id: 'broadcasts',      label: 'Broadcasts',      icon: Megaphone,       show: can(user, 'LEAD_VIEW_ALL') },
@@ -417,6 +410,7 @@ const Admin = () => {
             {currentTab === 'broadcasts' && <AdminBroadcasts currentUser={user} />}
             {currentTab === 'batches' && <AdminBatches currentUser={user} />}
             {currentTab === 'schedule' && <AdminSchedule currentUser={user} />}
+            {currentTab === 'demo_fees' && <AdminPaidDemos currentUser={user} onOpenLead={setNotifiedLeadId} />}
             {currentTab === 'media' && <AdminMedia currentUser={user} />}
             {currentTab === 'dashboard' && <AdminDashboard currentUser={user} />}
             {currentTab === 'leads' && <AdminLeads currentUser={user} />}

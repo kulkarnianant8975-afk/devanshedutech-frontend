@@ -28,6 +28,7 @@ const AddLeadModal: React.FC<Props> = ({ options, onClose, onCreated }) => {
     fullName: '', mobileNumber: '', courseInterested: '',
     cityName: '', education: '', source: 'WALK_IN', notes: '',
   });
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,6 +38,7 @@ const AddLeadModal: React.FC<Props> = ({ options, onClose, onCreated }) => {
     setError(null);
     try {
       const result = await leadService.createManual({
+        whatsappConsent,
         fullName: form.fullName,
         mobileNumber: form.mobileNumber,
         courseInterested: form.courseInterested || undefined,
@@ -154,7 +156,11 @@ const AddLeadModal: React.FC<Props> = ({ options, onClose, onCreated }) => {
               className={`${field} resize-y`} />
           </div>
 
-          <button type="submit" disabled={saving}
+          <label className="flex items-start gap-2 text-sm text-gray-600">
+                      <input type="checkbox" checked={whatsappConsent} onChange={event => setWhatsappConsent(event.target.checked)} className="mt-1" />
+                      <span>The student agreed to receive course information on WhatsApp.</span>
+                    </label>
+                    <button type="submit" disabled={saving}
             className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-primary text-white text-sm font-bold hover:bg-orange-600 disabled:opacity-50">
             {saving ? <Loader2 size={16} className="animate-spin" /> : <UserPlus size={16} />}
             Add to my day

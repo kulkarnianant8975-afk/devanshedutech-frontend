@@ -1,3 +1,4 @@
+import { driveImageUrl } from '../lib/media';
 /**
  * Compresses an image and converts it to a Base64 string.
  * @param file The file to compress.
@@ -76,6 +77,7 @@ export const resolveImageUrl = (url: string | undefined, width?: number): string
 
   // Full external URLs
   if (url.startsWith('http')) {
+    url = driveImageUrl(url, width ?? 800);
     // Optimization: If it's a Cloudinary URL, inject auto-format and auto-quality
     if (url.includes('cloudinary.com') && url.includes('/upload/')) {
       const transform = width ? `f_auto,q_auto,w_${width},c_limit` : 'f_auto,q_auto';
@@ -97,12 +99,49 @@ export const resolveImageUrl = (url: string | undefined, width?: number): string
   return url;
 };
 
-export const MAX_IMAGE_SIZE_MB = 15;
+/**
+ * The same image at a given width, for the two CDNs course images actually come from.
+ * Returns '' for anything else, so a caller can tell "no resized copy" from "a URL".
+ */
+const sizedCdnUrl = (url: string, width: number, extra = ''): string => {
+  if (url.includes('res.cloudinary.com') && url.includes('/upload/')) {
+    return url.replace('/upload/', `/upload/f_auto,q_auto${extra ? `:${extra}` : ''},w_${width},c_limit/`);
+  }
+  if (url.includes('images.unsplash.com')) {
+    const u = new URL(url);
+    u.searchParams.set('auto', 'format');
+    u.searchParams.set('w', String(width));
+    u.searchParams.set('q', extra === 'low' ? '20' : '70');
+    return u.toString();
+  }
+  return '';
+};
+
+/**
+ * A `srcset` so a phone downloads a 400px image instead of the 600px one a wide screen needs.
+ * Empty when the image is not on a CDN that can resize it.
+ */
+export const resolveImageSrcSet = (url: string | undefined, widths: number[]): string => {
+  if (!url || !url.startsWith('http')) return '';
+  const parts = widths.map(w => [sizedCdnUrl(url, w), w] as const).filter(([u]) => u);
+  return parts.length ? parts.map(([u, w]) => `${u} ${w}w`).join(', ') : '';
+};
+
+/**
+ * A ~1 KB, 32px-wide copy of the image, shown blurred and stretched while the real one loads,
+ * so a card shows its picture's colours at once instead of an empty box.
+ */
+export const resolveImagePlaceholder = (url: string | undefined): string => {
+  if (!url || !url.startsWith('http')) return '';
+  return sizedCdnUrl(url, 32, 'low');
+};
+
+export const MAX_IMAGE_SIZE_MB = 500;
 export const MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_SIZE_MB * 1024 * 1024;
 
 /**
- * Uploads an image file to the backend, which stores it on Cloudinary CDN.
- * Returns a secure HTTPS CDN URL — nothing is stored in the database.
+ * Uploads a photograph to durable backend media storage.
+ * Returns a public image path; the original file stays on the media volume.
  *
  * @param file     The image file to upload
  * @param folder   Sub-folder: 'mentors' | 'courses' | 'placed-students'
@@ -117,20 +156,12 @@ export const uploadImageToCDN = async (
   const formData = new FormData();
   formData.append('file', file);
 
-  const endpoint = `${apiBase}/api/upload/image?folder=${folder}`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    body: formData,
-    credentials: 'include', // Required for session-based auth
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: 'Upload failed' }));
-    throw new Error(err.error || `Upload failed with status ${res.status}`);
-  }
-
-  const data = await res.json();
-  return data.url as string;
+  const { default: api } = await import('../services/api');
+  const { trackUpload } = await import('../lib/uploads');
+  return trackUpload(file.name, onUploadProgress => api.post<{url: string}>(
+    apiBase ? `${apiBase}/api/upload/image?folder=${folder}` : `/upload/image?folder=${folder}`, formData,
+    { onUploadProgress, timeout: 0 }
+  ).then(response => response.data.url));
 };
 
 /**

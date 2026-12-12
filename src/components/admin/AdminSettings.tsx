@@ -1,3 +1,4 @@
+import IntegrationStatus from './IntegrationStatus';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Loader2, AlertCircle, Save, Sliders } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -75,6 +76,7 @@ const AdminSettings: React.FC<Props> = () => {
 
   return (
     <div className="space-y-5">
+      <IntegrationStatus />
       <SectionIntro
         screen="AdminSettings"
         purpose="The follow-up ladders — what the CRM schedules on its own for each grade."

@@ -1,3 +1,4 @@
+import { trackUpload } from '../lib/uploads';
 import axios from 'axios';
 import { 
   WorkingHoursDTO,
@@ -271,15 +272,9 @@ export const batchService = {
 };
 
 export const authService = {
-  getMe: () => api.get<UserResponseDTO>('/auth/me').then(res => {
-    console.log('Auth getMe response:', res.data);
-    return res.data;
-  }).catch(err => {
-    console.error('Auth getMe error:', err.response?.status, err.response?.data);
-    throw err;
-  }),
+  getMe: () => api.get<UserResponseDTO>('/auth/me', { timeout: 15000 }).then(res => res.data),
   updateProfilePicture: (photoUrl: string) => api.put<UserResponseDTO>('/auth/profile-picture', { photoUrl }).then(res => res.data),
-  login: (credentials: any) => api.post<UserResponseDTO>('/auth/login', credentials).then(res => res.data),
+  login: (credentials: any) => api.post<UserResponseDTO>('/auth/login', credentials, { timeout: 15000 }).then(res => res.data),
   register: (data: any) => api.post<UserResponseDTO>('/auth/register', data).then(res => res.data),
   logout: () => api.post('/auth/logout').then(res => res.data),
   loginWithGoogle: () => {
@@ -339,9 +334,9 @@ export const assetService = {
     form.append('name', name);
     form.append('type', type);
     if (courseId) form.append('courseId', courseId);
-    return api.post<AssetDTO>('/assets/upload', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }).then(res => res.data);
+    return trackUpload(file.name, onUploadProgress => api.post<AssetDTO>('/assets/upload', form, {
+      timeout: 0, onUploadProgress,
+    }).then(res => res.data));
   },
 };
 
@@ -382,17 +377,17 @@ export const settingsService = {
   uploadBrochure: (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    return api.post('/settings/brochure/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    }).then(res => res.data);
+    return trackUpload(file.name, onUploadProgress => api.post('/settings/brochure/upload', formData, {
+      timeout: 0, onUploadProgress
+    }).then(res => res.data));
   },
   getCourseBrochure: (courseId: string) => api.get<{downloadUrl: string}>(`/public/brochure/${courseId}`).then(res => res.data),
   uploadCourseBrochure: (courseId: string, file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    return api.post(`/settings/brochure/upload/${courseId}`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    }).then(res => res.data);
+    return trackUpload(file.name, onUploadProgress => api.post(`/settings/brochure/upload/${courseId}`, formData, {
+      timeout: 0, onUploadProgress
+    }).then(res => res.data));
   },
 };
 

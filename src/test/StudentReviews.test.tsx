@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StudentReviews from '../pages/StudentReviews';
 import api from '../services/api';
 
-vi.mock('../services/api', () => ({ default: { get: vi.fn() } }));
+vi.mock('../services/api', () => ({ default: { get: vi.fn() }, backendUrl: '' }));
 
 /**
  * framer-motion is stubbed here for the same reason as in the toast suite: its exit animation
@@ -25,12 +25,15 @@ vi.mock('framer-motion', async () => {
     void whileHover; void whileInView; void viewport;
     return rest;
   };
+  const tags = new Map<string, React.ComponentType<any>>();
   return {
+    useReducedMotion: () => false,
     AnimatePresence: ({ children }: { children?: React.ReactNode }) => children,
     motion: new Proxy({}, {
-      get: (_t, tag: string) =>
-        ({ children, ...props }: { children?: React.ReactNode } & Record<string, unknown>) =>
-          React.createElement(tag, strip(props), children),
+      get: (_t, tag: string) => {
+        if (!tags.has(tag)) tags.set(tag, ({ children, ...props }: { children?: React.ReactNode } & Record<string, unknown>) => React.createElement(tag, strip(props), children));
+        return tags.get(tag);
+      },
     }),
   };
 });
@@ -129,16 +132,30 @@ describe('Student Reviews', () => {
     expect(screen.getByRole('link', { name: /book a campus visit/i })).toBeInTheDocument();
   });
 
-  /*
-   * The failure state — "The reviews could not be loaded just now" with a link to Contact — has
-   * no test here, deliberately rather than by oversight.
-   *
-   * A test that rejects the request fails in this file with the rejection itself, while the
-   * identical pattern passes in a file on its own, so something in this suite's setup swallows
-   * react-query's handling of it. I could not isolate what, and a test that fails for a reason
-   * unrelated to the code is worse than none — it trains people to ignore red.
-   *
-   * The state was verified in a browser instead: with the API down, the page renders the message
-   * and the link. If somebody later works out the interference, this is worth restoring.
-   */
+  it('uses the Google Drive iframe instead of trying to play an HTML sharing page', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [{ id: 'drive', name: 'Drive student', videoUrl: 'https://drive.google.com/file/d/1AbCdefGhIjKlmNOPqrstUVxyz_123456/view' }] } as never);
+    const user = userEvent.setup(); page();
+    await user.click(await screen.findByRole('button', { name: /play the review from Drive student/i }));
+    expect(screen.getByTitle('Video review from Drive student')).toHaveAttribute('src', 'https://drive.google.com/file/d/1AbCdefGhIjKlmNOPqrstUVxyz_123456/preview');
+    expect(document.querySelectorAll('video')).toHaveLength(0);
+    expect(screen.getByRole('link', { name: /open in google drive/i })).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('falls back gracefully when a cover image cannot load', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: [{ id: 'cover', name: 'Cover student', imageUrl: 'https://example.com/missing.jpg', videoUrl: '/video.mp4' }] } as never);
+    page();
+    const image = await screen.findByRole('img', { name: /cover of Cover student/i });
+    fireEvent.error(image);
+    expect(screen.queryByRole('img', { name: /cover of Cover student/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /play the review from Cover student/i })).toBeInTheDocument();
+  });
+
+  it('restores keyboard focus to the video card when the player closes', async () => {
+    const user = userEvent.setup(); page();
+    const trigger = await screen.findByRole('button', { name: /play the review from Priya/i });
+    await user.click(trigger);
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveFocus();
+  });
 });

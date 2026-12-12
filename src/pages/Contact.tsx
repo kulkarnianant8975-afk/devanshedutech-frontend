@@ -11,6 +11,7 @@ const Contact = () => {
     mobile: '',
     message: ''
   });
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -20,6 +21,7 @@ const Contact = () => {
     
     try {
       await api.post('/messages', {
+        whatsappConsent,
         ...formData,
         // Where this visitor came from, so a contact-form enquiry is attributed like any other.
         ...getAttribution(),
@@ -192,6 +194,10 @@ const Contact = () => {
                       ></textarea>
                     </div>
 
+                    <label className="flex items-start gap-2 text-sm text-gray-600">
+                      <input type="checkbox" checked={whatsappConsent} onChange={event => setWhatsappConsent(event.target.checked)} className="mt-1" />
+                      <span>Send me course information and follow-ups on WhatsApp. I can opt out anytime.</span>
+                    </label>
                     <button
                       type="submit"
                       disabled={isSubmitting}

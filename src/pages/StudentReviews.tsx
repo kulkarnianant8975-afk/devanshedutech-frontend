@@ -1,373 +1,197 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Play, X, Quote, Volume2, VolumeX, Loader2, MessageCircle } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { Play, X, Quote, Loader2, MessageCircle, ArrowUpRight, Star, ExternalLink, Film } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import api from '../services/api';
+import api, { backendUrl } from '../services/api';
 import { resolveImageUrl } from '../utils/imageUtils';
+import { nativePoster, safeMediaUrl, videoSource } from '../lib/media';
+import type { PublicReviewDTO as Review } from '../dtos';
 
-/**
- * The students, in their own words.
- *
- * <p>Built around the shape of the footage rather than against it. These are 1080×1920 reels
- * filmed on a phone, so the page is a wall of portrait cards — the format they were shot in and
- * the format the audience already watches everything else in. Forcing them into a widescreen
- * player would letterbox a student's face between two black bars.</p>
- *
- * <p>Nothing downloads until somebody asks. Three reels are three hundred megabytes, and a page
- * that fetches them on arrival would be slower than every other page on the site combined. Each
- * card shows a still frame — about fifty kilobytes — and the video is requested only on the
- * click that plays it.</p>
- */
+const LEGACY_POSTERS: Record<string, string> = {
+  MSReel4: '/images/reviews/MSReel4.jpg', MSReel5: '/images/reviews/MSReel5.jpg', MSReel6: '/images/reviews/MSReel6.jpg',
+};
 
-interface Review {
-  id: string;
-  name: string;
-  course?: string | null;
-  /** What the student wrote. Absent on a video-only review. */
-  text?: string | null;
-  imageUrl?: string | null;
-  /** Absent on a written review. */
-  videoUrl?: string | null;
-  rating?: number | null;
+export function reviewPosters(review: Review): string[] {
+  const legacy = Object.keys(LEGACY_POSTERS).find(key => review.name.includes(key));
+  return [...new Set([
+    review.imageUrl ? resolveImageUrl(review.imageUrl, 800) : undefined,
+    videoSource(review.videoUrl, backendUrl)?.thumbnail,
+    nativePoster(review.videoUrl, backendUrl),
+    legacy ? LEGACY_POSTERS[legacy] : undefined,
+  ].filter((url): url is string => !!url))];
 }
 
-/** Poster frames, matched to a review by the name it was given in the Media Library. */
-const POSTERS: Record<string, string> = {
-  MSReel4: '/images/reviews/MSReel4.jpg',
-  MSReel5: '/images/reviews/MSReel5.jpg',
-  MSReel6: '/images/reviews/MSReel6.jpg',
-};
+function Cover({ review }: { review: Review }) {
+  const sources = reviewPosters(review);
+  return <CoverImage key={sources.join('|')} review={review} sources={sources} />;
+}
+function CoverImage({ review, sources }: { review: Review; sources: string[] }) {
+  const [attempt, setAttempt] = useState(0);
+  const source = sources[attempt];
+  return <>
+    <div aria-hidden="true" className="absolute inset-0 bg-[#ece8e2] overflow-hidden">
+      <div className="absolute -right-8 -top-14 w-44 h-44 rounded-full border-[24px] border-white/40" />
+      <div className="absolute -left-8 -bottom-12 w-40 h-40 rounded-full bg-orange-100/70" />
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[#493d33]">
+        <Quote size={30} strokeWidth={1.5} className="text-orange-500/70" />
+        <span className="max-w-[80%] text-center text-sm font-semibold leading-snug">{review.name}</span>
+        <span className="text-[10px] uppercase tracking-[.18em] text-[#8e7c6a]">A student story</span>
+      </div>
+    </div>
+    {source && <img src={source} alt={`Cover of ${review.name}'s review`} loading="lazy" decoding="async"
+      onError={() => setAttempt(previous => previous + 1)}
+      className="absolute inset-0 w-full h-full object-cover object-[center_30%] transition-transform duration-700 group-hover:scale-[1.04]" />}
+  </>;
+}
+function Avatar({ review }: { review: Review }) {
+  const [failed, setFailed] = useState(false);
+  return <span className="relative shrink-0 grid place-items-center w-9 h-9 rounded-full bg-orange-50 text-orange-700 text-sm font-bold overflow-hidden">
+    {review.name.trim().charAt(0).toUpperCase()}
+    {review.imageUrl && !failed && <img src={resolveImageUrl(review.imageUrl, 100)} alt="" loading="lazy" decoding="async"
+      onError={() => setFailed(true)} className="absolute inset-0 w-full h-full object-cover" />}
+  </span>;
+}
+function Rating({ value }: { value?: number | null }) {
+  if (!value || !Number.isFinite(value)) return null;
+  const rating = Math.max(0, Math.min(5, Math.round(value)));
+  return <span aria-label={`${rating} out of 5`} className="flex gap-0.5 text-orange-400">
+    {Array.from({ length: rating }, (_, i) => <Star key={i} size={11} fill="currentColor" strokeWidth={0} />)}
+  </span>;
+}
 
-/**
- * The still shown before a video plays.
- *
- * <p>A student's own photograph if there is one — it is a better thumbnail than any frame we
- * could pull, because it is the picture they chose. Otherwise a generated poster, matched by the
- * name the video carries.</p>
- */
-const posterFor = (review: Review): string | undefined => {
-  if (review.imageUrl) return resolveImageUrl(review.imageUrl, 600);
-  const match = Object.keys(POSTERS).find(k => review.name.includes(k));
-  return match ? POSTERS[match] : undefined;
-};
+function ReviewCard({ review, index, onPlay }: { review: Review; index: number; onPlay: () => void }) {
+  const reduced = useReducedMotion();
+  const playable = !!videoSource(review.videoUrl, backendUrl);
+  const [expanded, setExpanded] = useState(false);
+  return <motion.article layout={!reduced}
+    initial={reduced ? false : { opacity: 0, y: 20, scale: .98 }}
+    whileInView={{ opacity: 1, y: 0, scale: 1 }}
+    exit={{ opacity: 0, scale: reduced ? 1 : .98 }} viewport={{ once: true, amount: .1 }}
+    transition={{ duration: .4, delay: Math.min(index, 5) * .055, layout: { duration: .3 } }}
+    whileHover={reduced ? undefined : { y: -5 }}
+    className="group min-w-0 rounded-[20px] bg-white border border-[#e9e4dd] shadow-[0_3px_15px_-9px_#33271b30] hover:shadow-[0_16px_35px_-18px_#33271b55] transition-shadow">
+    {playable ? <>
+      <button type="button" onClick={onPlay} aria-label={`Play the review from ${review.name}`}
+        className="relative block w-full aspect-[4/3] rounded-t-[19px] overflow-hidden bg-stone-100 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-500">
+        <Cover review={review} />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/5" />
+        <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/35 backdrop-blur-md px-2 py-1 text-[9px] sm:text-[10px] font-medium text-white">
+          <Film size={11} /> Student story
+        </span>
+        <span className="absolute inset-0 grid place-items-center">
+          <span className="grid place-items-center w-11 h-11 rounded-full bg-white/95 text-orange-600 shadow-lg ring-8 ring-white/15 transition-transform duration-300 group-hover:scale-110 group-hover:ring-white/25">
+            <Play size={18} fill="currentColor" className="ml-0.5" />
+          </span>
+        </span>
+        <span className="absolute bottom-3 right-3 flex items-center gap-1 text-[10px] font-medium text-white">Watch story <ArrowUpRight size={12} /></span>
+      </button>
+      <div className="p-3.5 sm:p-4">
+        <div className="mb-1.5"><Rating value={review.rating} /></div>
+        <h2 className="text-sm font-bold leading-snug text-[#25211e]">{review.name}</h2>
+        <p className="mt-1 text-[11px] leading-relaxed text-stone-500">{review.course || 'Devansh Edu-Tech student'}</p>
+        {review.text && <p className="mt-2 text-xs leading-relaxed text-stone-600 line-clamp-2">“{review.text}”</p>}
+      </div>
+    </> : <figure className="m-0 p-4 sm:p-5 flex flex-col min-h-[250px] sm:min-h-[276px]">
+      <div className="flex items-center justify-between mb-4"><Quote size={24} className="text-orange-300" /><Rating value={review.rating} /></div>
+      <blockquote className="flex-1"><p className={`text-[13px] sm:text-sm leading-relaxed text-stone-600 ${expanded ? '' : 'line-clamp-6'}`}>“{review.text}”</p></blockquote>
+      {review.text && review.text.length > 220 && <button className="text-left mt-2 text-xs font-semibold text-orange-600" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>{expanded ? 'Read less' : 'Read full review'}</button>}
+      <figcaption className="flex items-center gap-2.5 border-t border-stone-100 pt-4 mt-4"><Avatar review={review} /><div className="min-w-0">
+        <h2 className="font-bold text-xs sm:text-sm text-[#25211e]">{review.name}</h2>
+        {review.course && <p className="text-[10px] sm:text-[11px] text-stone-500 mt-0.5">{review.course}</p>}
+      </div></figcaption>
+    </figure>}
+  </motion.article>;
+}
 
 const StudentReviews: React.FC = () => {
+  const reduced = useReducedMotion();
   const [playing, setPlaying] = useState<Review | null>(null);
-
-  const { data: reviews = [], isLoading, isError } = useQuery<Review[]>({
-    queryKey: ['student-reviews'],
-    queryFn: async () => (await api.get('/public/reviews')).data ?? [],
-    staleTime: 1000 * 60 * 15,
+  const [filter, setFilter] = useState<'all' | 'video' | 'written'>('all');
+  const { data: reviews = [], isLoading, isError, refetch } = useQuery<Review[]>({
+    queryKey: ['student-reviews'], queryFn: async () => (await api.get('/public/reviews')).data ?? [], staleTime: 60000,
   });
-
-  return (
-    <div className="pt-20 min-h-screen">
-
-      {/* ── Hero ─────────────────────────────────────────────────────────── */}
-      <section className="bg-secondary text-white py-20 md:py-28 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-primary/20 rounded-full blur-3xl -translate-y-1/3 translate-x-1/3" />
-        <div className="absolute bottom-0 left-0 w-72 h-72 bg-primary/10 rounded-full blur-3xl translate-y-1/3 -translate-x-1/3" />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="max-w-3xl">
-            <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-primary mb-5">
-              <Quote size={14} /> Student Reviews
-            </span>
-            <h1 className="text-4xl md:text-6xl font-bold leading-[1.05] mb-5">
-              Don&rsquo;t take our word for it.
-              <span className="block text-primary">Take theirs.</span>
-            </h1>
-            <p className="text-lg text-white/70 leading-relaxed max-w-xl">
-              Students from Parbhani and around Marathwada, talking about what they learned here
-              and where it took them. No scripts, no actors — just a phone and a few honest
-              minutes.
-            </p>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* ── The wall of reels ────────────────────────────────────────────── */}
-      <section className="py-16 md:py-24 bg-background">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-
-          {isLoading && (
-            <div className="flex items-center justify-center py-24 text-gray-400">
-              <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading the reviews…
-            </div>
-          )}
-
-          {isError && (
-            <div className="text-center py-24">
-              <p className="text-gray-500">
-                The reviews could not be loaded just now. Please refresh, or
-                {' '}<Link to="/contact" className="text-primary font-semibold underline">talk to us directly</Link>.
-              </p>
-            </div>
-          )}
-
-          {!isLoading && !isError && reviews.length === 0 && (
-            <div className="text-center py-24 max-w-md mx-auto">
-              <Quote className="w-10 h-10 text-primary/20 mx-auto mb-4" />
-              <p className="text-gray-500">
-                Student videos are on their way. In the meantime, come and meet the students in
-                person — {' '}
-                <Link to="/contact" className="text-primary font-semibold underline">
-                  book a campus visit
-                </Link>.
-              </p>
-            </div>
-          )}
-
-          {reviews.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
-              {reviews.map((review, index) => (
-                <ReelCard
-                  key={review.id}
-                  review={review}
-                  index={index}
-                  onPlay={review.videoUrl ? () => setPlaying(review) : undefined}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* ── Closing call to action ───────────────────────────────────────── */}
-      <section className="py-16 md:py-20 bg-secondary text-white relative overflow-hidden">
-        <div className="absolute inset-0 gradient-bg opacity-10" />
-        <div className="max-w-3xl mx-auto px-4 text-center relative z-10">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4">
-            The next one of these could be you.
-          </h2>
-          <p className="text-white/70 mb-8 leading-relaxed">
-            Sit in on a class before you decide anything. It is free, it takes an hour, and you
-            will know within ten minutes whether this is for you.
-          </p>
-          <Link
-            to="/contact"
-            className="inline-flex items-center gap-2 px-8 py-4 bg-primary text-white rounded-2xl font-bold hover:bg-orange-600 transition-colors">
-            <MessageCircle size={18} /> Book a free demo class
-          </Link>
-        </div>
-      </section>
-
-      <AnimatePresence>
-        {playing && <Lightbox review={playing} onClose={() => setPlaying(null)} />}
-      </AnimatePresence>
-    </div>
-  );
+  const videoCount = reviews.filter(review => !!videoSource(review.videoUrl, backendUrl)).length;
+  const activeFilter = videoCount > 0 && videoCount < reviews.length ? filter : 'all';
+  const visible = reviews.filter(review => activeFilter === 'all' || (activeFilter === 'video' ? !!videoSource(review.videoUrl, backendUrl) : !videoSource(review.videoUrl, backendUrl)));
+  return <div className="pt-20 min-h-screen bg-[#faf8f5]">
+    <section className="relative overflow-hidden bg-[#17201e] text-white py-12 md:py-16">
+      <div aria-hidden="true" className="absolute right-[-70px] top-[-120px] w-[380px] h-[380px] rounded-full border-[70px] border-white/[.025]" />
+      <div className="max-w-[1120px] mx-auto px-5 sm:px-8 relative">
+        <motion.div initial={reduced ? false : { opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .55 }}>
+          <p className="flex items-center gap-2 text-[10px] sm:text-xs font-semibold uppercase tracking-[.22em] text-orange-300 mb-4"><span className="h-px w-6 bg-orange-400" /> Student stories</p>
+          <h1 className="text-[36px] sm:text-5xl lg:text-[56px] font-bold tracking-tight leading-[1.08]">Their words.<br /><span className="text-orange-400">Your next chapter.</span></h1>
+          <div className="mt-5 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+            <p className="text-sm sm:text-base text-white/60 leading-relaxed max-w-lg">A closer look at learning at Devansh. Hear from our students, in their own words and on their own terms.</p>
+            {!isLoading && reviews.length > 0 && <span className="self-start sm:self-auto inline-flex items-center gap-2 rounded-full border border-white/15 px-3 py-2 text-xs text-white/75"><Quote size={13} className="text-orange-300" /> {reviews.length} student {reviews.length === 1 ? 'story' : 'stories'}</span>}
+          </div>
+        </motion.div>
+      </div>
+    </section>
+    <section className="max-w-[1120px] mx-auto px-4 sm:px-8 py-9 md:py-12">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div><h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#25211e]">A little insight. A lot of possibility.</h2><p className="mt-1.5 text-xs sm:text-sm text-stone-500">Watch a moment. Read a story. Find what speaks to you.</p></div>
+        {videoCount > 0 && videoCount < reviews.length && <div role="group" aria-label="Filter reviews" className="inline-flex self-start shrink-0 gap-1 p-1 rounded-full bg-[#eeeae4]">
+          {(['all', 'video', 'written'] as const).map(item => <button key={item} aria-pressed={filter === item} onClick={() => setFilter(item)} className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition-colors ${filter === item ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-800'}`}>{item === 'all' ? 'All stories' : item === 'video' ? 'Watch' : 'Read'}</button>)}
+        </div>}
+      </div>
+      {isLoading && <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4" aria-label="Loading reviews">{[0,1,2,3].map(i => <div key={i} className="aspect-[4/5] rounded-[20px] bg-stone-200/50 motion-safe:animate-pulse" />)}</div>}
+      {isError && <div className="text-center py-16"><p className="text-stone-500 text-sm">The reviews could not be loaded just now.</p><button onClick={() => void refetch()} className="mt-3 text-orange-600 font-semibold text-sm underline">Try again</button></div>}
+      {!isLoading && !isError && reviews.length === 0 && <div className="text-center py-16 max-w-sm mx-auto"><Quote size={32} className="text-orange-200 mx-auto mb-3" /><p className="text-sm text-stone-500">Student stories are on their way. In the meantime, come and meet the students in person.</p><Link to="/contact" className="inline-block mt-4 text-sm text-orange-600 font-semibold underline">Book a campus visit</Link></div>}
+      {!isLoading && !isError && <motion.div layout={!reduced} className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 items-start gap-3.5 sm:gap-5">
+        <AnimatePresence mode="popLayout">{visible.map((review,index) => <ReviewCard key={review.id} review={review} index={index} onPlay={() => setPlaying(review)} />)}</AnimatePresence>
+      </motion.div>}
+    </section>
+    <section className="max-w-[1056px] mx-4 sm:mx-8 lg:mx-auto mb-12 rounded-3xl bg-[#eee9e1] p-6 sm:p-9 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+      <div><p className="text-xs font-medium text-stone-500 mb-2">Your story starts with a conversation.</p><h2 className="text-xl sm:text-2xl font-bold text-[#29251f]">Come see what feels possible.</h2></div>
+      <Link to="/contact" className="self-start sm:self-auto inline-flex items-center gap-2 rounded-full bg-[#17201e] px-5 py-3 text-xs font-semibold text-white hover:bg-orange-600 transition-colors"><MessageCircle size={15} /> Visit our campus <ArrowUpRight size={14} /></Link>
+    </section>
+    <AnimatePresence>{playing && <ReviewPlayer key={playing.id} review={playing} onClose={() => setPlaying(null)} />}</AnimatePresence>
+  </div>;
 };
 
-/* ────────────────────────────────────────────────────────────────────────── */
-
-/**
- * A review made of words.
- *
- * <p>Given the same portrait proportion as the video cards so a mixed wall still reads as one
- * grid rather than two designs sharing a page — but light where those are dark, so the eye can
- * tell at a glance which ones will play and which are to be read.</p>
- */
-const QuoteCard: React.FC<{ review: Review; index: number }> = ({ review, index }) => (
-  <motion.figure
-    initial={{ opacity: 0, y: 24 }}
-    whileInView={{ opacity: 1, y: 0 }}
-    viewport={{ once: true, margin: '-60px' }}
-    transition={{ duration: 0.45, delay: Math.min(index, 5) * 0.06 }}
-    className="relative flex flex-col w-full aspect-[9/16] rounded-3xl overflow-hidden bg-white
-      border border-gray-100 shadow-sm p-6 m-0">
-
-    <Quote size={28} className="text-primary/20 shrink-0" aria-hidden="true" />
-
-    <blockquote className="flex-1 mt-3 overflow-hidden">
-      <p className="text-gray-700 leading-relaxed text-[15px]">
-        &ldquo;{review.text}&rdquo;
-      </p>
-    </blockquote>
-
-    <figcaption className="flex items-center gap-3 pt-4 border-t border-gray-100 mt-3">
-      {review.imageUrl ? (
-        <img src={resolveImageUrl(review.imageUrl, 120)} alt=""
-          loading="lazy" decoding="async"
-          className="w-10 h-10 rounded-full object-cover shrink-0" />
-      ) : (
-        <span className="w-10 h-10 rounded-full bg-orange-50 text-primary font-bold
-          grid place-items-center shrink-0">
-          {review.name.trim().charAt(0).toUpperCase()}
-        </span>
-      )}
-      <div className="min-w-0">
-        <p className="font-bold text-sm text-gray-900 truncate">{review.name}</p>
-        {review.course && <p className="text-xs text-gray-500 truncate">{review.course}</p>}
-      </div>
-      {review.rating != null && (
-        <span className="ml-auto text-amber-500 text-xs shrink-0"
-          aria-label={`${review.rating} out of 5`}>
-          {'★'.repeat(review.rating)}
-        </span>
-      )}
-    </figcaption>
-  </motion.figure>
-);
-
-const ReelCard: React.FC<{ review: Review; index: number; onPlay?: () => void }> = ({
-  review, index, onPlay,
-}) => {
-  const poster = posterFor(review);
-
-  // Most reviews are words. Rendering one as a play button that does nothing would be a lie
-  // about what the card does, so a written review gets its own quiet card and stays a div —
-  // a button nobody can usefully press is worse than no button.
-  if (!review.videoUrl) return <QuoteCard review={review} index={index} />;
-
-  return (
-    <motion.button
-      type="button"
-      onClick={onPlay}
-      initial={{ opacity: 0, y: 24 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-60px' }}
-      transition={{ duration: 0.45, delay: Math.min(index, 5) * 0.06 }}
-      whileHover={{ y: -6 }}
-      aria-label={`Play the review from ${review.name}`}
-      className="group relative block w-full aspect-[9/16] rounded-3xl overflow-hidden bg-secondary shadow-sm hover:shadow-2xl transition-shadow duration-300 text-left focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/40">
-
-      {poster ? (
-        <img
-          src={poster}
-          alt=""
-          loading={index < 3 ? 'eager' : 'lazy'}
-          decoding="async"
-          className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-        />
-      ) : (
-        // No still frame for this one. Rather than an empty box, the card becomes a typographic
-        // one — on-brand, deliberate, and indistinguishable from a design decision.
-        <div className="absolute inset-0 gradient-bg grid place-items-center">
-          <span className="text-white/25 font-bold text-[7rem] leading-none select-none">
-            {review.name.trim().charAt(0).toUpperCase()}
-          </span>
-        </div>
-      )}
-
-      {/* Enough shading for white text to stay legible over any frame. */}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/10" />
-
-      <div className="absolute inset-0 flex items-center justify-center">
-        <span className="w-16 h-16 rounded-full bg-white/95 text-primary grid place-items-center shadow-xl transition-transform duration-300 group-hover:scale-110">
-          <Play size={24} className="ml-1" fill="currentColor" />
-        </span>
-      </div>
-
-      <div className="absolute inset-x-0 bottom-0 p-5">
-        <p className="text-white font-bold text-lg leading-tight">{review.name}</p>
-        <p className="text-white/60 text-xs mt-1">Tap to watch · Full HD</p>
-      </div>
-    </motion.button>
-  );
-};
-
-/* ────────────────────────────────────────────────────────────────────────── */
-
-const Lightbox: React.FC<{ review: Review; onClose: () => void }> = ({ review, onClose }) => {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  // Muted, because that is the only way a browser will autoplay at all. Starting unmuted
-  // meant Chrome refused to play and the reader saw a grey box; the unmute control below
-  // is one tap away, which is the trade every video on the web makes.
-  const [muted, setMuted] = useState(true);
-
-  // Escape closes it, because a full-screen overlay that traps somebody is worse than no
-  // overlay at all.
-  const onKey = useCallback((e: KeyboardEvent) => {
-    if (e.key === 'Escape') onClose();
-  }, [onClose]);
-
-  // React does not always have `muted` set on the element by the time autoplay is evaluated,
-  // and an unmuted play() is rejected. Setting it here, then playing, removes that race. A
-  // refusal is swallowed: the controls are already on screen, so the reader can just press play.
+function ReviewPlayer({ review, onClose }: { review: Review; onClose: () => void }) {
+  const reduced = useReducedMotion();
+  const source = videoSource(review.videoUrl, backendUrl);
+  const dialog = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    el.muted = true;
-    // play() returns a promise in current browsers but undefined in older ones and in
-    // jsdom, so the result is checked before it is treated as one.
-    const started = el.play();
-    if (started && typeof started.catch === 'function') started.catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    document.addEventListener('keydown', onKey);
-    const previous = document.body.style.overflow;
+    const previous = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previous;
+    close.current?.focus();
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Tab') return;
+      const focusable = dialog.current?.querySelectorAll<HTMLElement>('button,a[href],video[controls],iframe');
+      if (!focusable?.length) return;
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
-  }, [onKey]);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Review from ${review.name}`}
-      className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
-
-      <motion.div
-        initial={{ scale: 0.94, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.94, opacity: 0 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-        onClick={e => e.stopPropagation()}
-        className="relative w-full max-w-[min(430px,92vw)]">
-
-        <video
-          ref={videoRef}
-          src={review.videoUrl ?? undefined}
-          poster={posterFor(review)}
-          controls
-          autoPlay
-          playsInline
-          muted={muted}
-          // "metadata", not "none". This element also carries autoPlay, and the two flatly
-          // contradict each other — "none" tells the browser to fetch nothing, so there was no
-          // duration, no first frame and no playback: a grey box reading 0:00. Metadata is a
-          // small ranged read now that the file is faststart, and the rest still streams.
-          preload="metadata"
-          className="w-full aspect-[9/16] rounded-2xl bg-black object-cover shadow-2xl"
-        />
-
-        <div className="flex items-center justify-between mt-4 gap-3">
-          <div className="min-w-0">
-            <p className="text-white font-bold truncate">{review.name}</p>
-            <p className="text-white/50 text-xs">1080 × 1920 · Full HD</p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setMuted(m => !m)}
-              aria-label={muted ? 'Unmute' : 'Mute'}
-              className="w-10 h-10 grid place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors">
-              {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-            </button>
-            <button
-              onClick={onClose}
-              aria-label="Close"
-              className="w-10 h-10 grid place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors">
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-      </motion.div>
+    document.addEventListener('keydown', keyboard);
+    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', keyboard); previous?.focus(); };
+  }, [onClose]);
+  if (!source) return null;
+  const embedded = source.kind === 'drive' || source.kind === 'youtube';
+  return <motion.div role="dialog" aria-modal="true" aria-label={`Review from ${review.name}`}
+    initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}
+    className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-[#101715]/95 backdrop-blur-md">
+    <motion.div ref={dialog} initial={reduced ? false : { y: 16, scale: .96 }} animate={{ y: 0, scale: 1 }} exit={{ y: reduced ? 0 : 12, opacity: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 26 }} onClick={event => event.stopPropagation()}
+      className="relative w-full max-w-3xl max-h-[94dvh] overflow-auto rounded-2xl bg-[#1c2522] shadow-2xl">
+      <header className="flex items-center gap-3 px-4 py-3"><div className="flex-1 min-w-0"><p className="font-semibold text-sm text-white truncate">{review.name}</p><p className="text-[11px] text-white/45 mt-0.5">{review.course || 'Student story'}</p></div><button ref={close} onClick={onClose} aria-label="Close" className="grid place-items-center w-9 h-9 rounded-full bg-white/10 text-white hover:bg-white/20"><X size={18} /></button></header>
+      <div className="relative bg-black min-h-40">
+        {!ready && !failed && source.kind !== 'external' && <div className="absolute inset-0 pointer-events-none grid place-items-center" role="status"><Loader2 size={28} className="animate-spin text-white/60" /><span className="sr-only">Loading video</span></div>}
+        {embedded ? <iframe title={`Video review from ${review.name}`} src={source.src} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" onLoad={() => setReady(true)} className="relative block w-full aspect-video max-h-[70dvh] border-0" />
+          : source.kind === 'external' ? <div className="p-10 text-center text-white/70 text-sm">Open this link to watch the student’s video.</div>
+          : <video src={source.src} poster={reviewPosters(review)[0]} controls autoPlay playsInline preload="metadata" onLoadedData={() => setReady(true)} onError={() => { setFailed(true); setReady(true); }} className="relative block w-full max-h-[70dvh] object-contain" />}
+        {failed && <p role="alert" className="p-4 text-center text-sm text-white/70">This video could not play here. You can open the original below.</p>}
+      </div>
+      <footer className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3"><p className="text-[11px] text-white/45">{source.kind === 'drive' ? 'Google Drive video · Press play to watch.' : source.kind === 'youtube' ? 'YouTube video' : 'Use the player controls for sound and fullscreen.'}</p><a href={safeMediaUrl(source.openUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs text-orange-300 hover:text-orange-200 shrink-0">{source.kind === 'drive' ? 'Open in Google Drive' : 'Open original video'} <ExternalLink size={12} /></a></footer>
     </motion.div>
-  );
-};
+  </motion.div>;
+}
 
 export default StudentReviews;

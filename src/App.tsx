@@ -1,3 +1,4 @@
+import DemoRegistrationModal from './components/DemoRegistrationModal';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -54,6 +55,8 @@ const ScrollToTop = () => {
 
 const AppContent = () => {
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [demoCourse, setDemoCourse] = useState<string | undefined>();
   
   // Edge Case: Use Persisted State to prevent user progress loss on refresh/crash
   const [isEnrollModalOpen, setIsEnrollModalOpen] = usePersistedState('isEnrollModalOpen', false);
@@ -79,10 +82,18 @@ const AppContent = () => {
       trackEvent('enrollment_modal_opened', { course });
     };
     window.addEventListener('open-enrollment', handleEnrollEvent);
+    const handleDemoEvent = (event: Event) => {
+      const course = (event as CustomEvent<{ courseName?: string }>).detail?.courseName;
+      setDemoCourse(course);
+      setDemoOpen(true);
+      trackEvent('demo_registration_opened', { course });
+    };
+    window.addEventListener('open-demo-registration', handleDemoEvent);
     
     return () => {
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('open-enrollment', handleEnrollEvent);
+      window.removeEventListener('open-demo-registration', handleDemoEvent);
     };
   }, [trackEvent, setSelectedCourse, setIsEnrollModalOpen]);
 
@@ -119,6 +130,7 @@ const AppContent = () => {
 
       {!isAdmin && (
         <>
+          <DemoRegistrationModal isOpen={demoOpen} onClose={() => setDemoOpen(false)} courseName={demoCourse} />
           <EnrollmentModal 
             isOpen={isEnrollModalOpen} 
             onClose={() => setIsEnrollModalOpen(false)} 

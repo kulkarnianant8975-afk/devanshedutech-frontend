@@ -21,6 +21,7 @@ const EnrollmentModal: React.FC<EnrollmentModalProps> = ({ isOpen, onClose, cour
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -56,6 +57,7 @@ const EnrollmentModal: React.FC<EnrollmentModalProps> = ({ isOpen, onClose, cour
     setIsSubmitting(true);
     try {
       await api.post('/leads', {
+        whatsappConsent,
         fullName: formData.fullName,
         email: formData.email,
         mobileNumber: formData.mobile,
@@ -214,7 +216,11 @@ const EnrollmentModal: React.FC<EnrollmentModalProps> = ({ isOpen, onClose, cour
                     {errors.course && <p className="text-red-500 text-xs mt-1">{errors.course}</p>}
                   </div>
 
-                  <button
+                  <label className="flex items-start gap-2 text-sm text-gray-600">
+                      <input type="checkbox" checked={whatsappConsent} onChange={event => setWhatsappConsent(event.target.checked)} className="mt-1" />
+                      <span>Send me course information and follow-ups on WhatsApp. I can opt out anytime.</span>
+                    </label>
+                    <button
                     type="submit"
                     disabled={isSubmitting}
                     className="w-full py-4 bg-primary text-white rounded-2xl font-bold text-lg shadow-lg shadow-orange-200 hover:bg-orange-600 hover:-translate-y-1 transition-all flex items-center justify-center space-x-2 disabled:opacity-70 disabled:translate-y-0"

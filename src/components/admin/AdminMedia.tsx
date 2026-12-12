@@ -1,3 +1,4 @@
+import { uploadImageToCDN, MAX_IMAGE_SIZE_BYTES, MAX_IMAGE_SIZE_MB } from '../../utils/imageUtils';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FileText, Video, Link2, Image as ImageIcon, Plus, Upload, Trash2, Loader2,
@@ -5,7 +6,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '../../lib/toast';
-import { assetService, courseService, errorMessage } from '../../services/api';
+import { assetService, courseService, errorMessage, backendUrl } from '../../services/api';
 import { can } from '../../lib/permissions';
 import { AssetDTO, CourseResponseDTO, UserResponseDTO } from '../../dtos';
 import SearchBar from './SearchBar';
@@ -23,21 +24,16 @@ import SectionIntro from './SectionIntro';
 
 type Kind = 'PDF' | 'VIDEO' | 'LINK' | 'IMAGE';
 
-/**
- * WhatsApp's own limits, shown before the upload rather than discovered after it.
- *
- * Meta refuses anything larger outright, so a bigger file could be stored and never sent — and
- * the moment to learn that is not while a student is waiting for it.
- */
+/** Hosting limits; files above WhatsApp's inline caps are delivered as links. */
 const MB = 1024 * 1024;
 
 const UPLOAD: Record<string, { accept: string; limit: string; bytes: number; note: string }> = {
   PDF:   { accept: 'application/pdf', limit: '100 MB', bytes: 100 * MB,
            note: 'PDF, up to 100 MB.' },
-  VIDEO: { accept: 'video/mp4,video/3gpp', limit: '200 MB', bytes: 200 * MB,
-           note: 'MP4, up to 200 MB. Under 16 MB it arrives as a video in the chat; larger films are hosted here and sent as a link that streams — WhatsApp will not carry a bigger file inside a message.' },
-  IMAGE: { accept: 'image/jpeg,image/png', limit: '5 MB', bytes: 5 * MB,
-           note: 'JPG or PNG, up to 5 MB.' },
+  VIDEO: { accept: 'video/mp4,video/3gpp', limit: '500 MB', bytes: 500 * MB,
+           note: 'MP4, up to 500 MB. Under 16 MB it arrives as a video in the chat; larger films are hosted here and sent as a link that streams — WhatsApp will not carry a bigger file inside a message.' },
+  IMAGE: { accept: 'image/jpeg,image/png', limit: '500 MB', bytes: 500 * MB,
+           note: 'JPG or PNG, up to 500 MB. Photos over 5 MB are sent through WhatsApp as links.' },
 };
 
 /** "126 MB", for telling somebody how far over they are rather than just that they are. */
@@ -46,9 +42,9 @@ const human = (bytes: number): string =>
 
 const KINDS: { type: Kind; label: string; icon: typeof FileText; hint: string }[] = [
   { type: 'PDF',   label: 'Documents', icon: FileText,  hint: 'Syllabus, fee sheet, brochure' },
-  { type: 'VIDEO', label: 'Videos',    icon: Video,     hint: 'Up to 200 MB. Under 16 MB plays in the chat; larger ones send as a streaming link' },
+  { type: 'VIDEO', label: 'Videos',    icon: Video,     hint: 'Up to 500 MB. Under 16 MB plays in the chat; larger ones send as a streaming link' },
   { type: 'LINK',  label: 'Links',     icon: Link2,     hint: 'Booking forms, the courses page, a map' },
-  { type: 'IMAGE', label: 'Images',    icon: ImageIcon, hint: 'Posters and batch photos, up to 5 MB' },
+  { type: 'IMAGE', label: 'Images',    icon: ImageIcon, hint: 'Posters and batch photos, up to 500 MB' },
 ];
 
 const ICONS: Record<string, typeof FileText> = {
@@ -70,6 +66,7 @@ const AdminMedia: React.FC<Props> = ({ currentUser }) => {
   const [courses, setCourses] = useState<CourseResponseDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [coverBusy, setCoverBusy] = useState<string | null>(null);
   // Only a failure to LOAD lives here. A banner is right for that: it explains an empty
   // screen, and it has to still be on screen while the person decides what to do about it.
   // Everything a person actively did is reported by a toast instead.
@@ -110,6 +107,7 @@ const AdminMedia: React.FC<Props> = ({ currentUser }) => {
   useEffect(() => { load(); }, [load]);
 
   const reset = () => {
+    if (busy) return;
     setForm({ name: '', url: '', courseId: '' });
     setMode('upload');
     setAdding(null);
@@ -154,13 +152,31 @@ const AdminMedia: React.FC<Props> = ({ currentUser }) => {
         toast.success(`${created.name} is in the library.`,
           'Counsellors can pick it from the dropdown now.');
       }
-      reset();
+      setAdding(null);
+      setMode('upload');
+      setForm({ name: '', url: '', courseId: '' });
       await load();
     } catch (e) {
       toast.error(errorMessage(e, 'That could not be saved.'));
     } finally {
       setBusy(false);
     }
+  };
+
+  const setCover = async (asset: AssetDTO, file: File) => {
+    if (file.size > MAX_IMAGE_SIZE_BYTES) {
+      toast.error(`Choose a photo up to ${MAX_IMAGE_SIZE_MB} MB.`);
+      return;
+    }
+    setCoverBusy(asset.id);
+    try {
+      const coverUrl = await uploadImageToCDN(file, 'courses', backendUrl);
+      await assetService.update(asset.id, { coverUrl });
+      toast.success('Cover photo saved.', 'It will appear on the Student Reviews page.');
+      await load();
+    } catch (error) {
+      toast.error(errorMessage(error, 'The cover could not be saved.'));
+    } finally { setCoverBusy(null); }
   };
 
   const toggleWebsite = async (asset: AssetDTO) => {
@@ -211,7 +227,7 @@ const AdminMedia: React.FC<Props> = ({ currentUser }) => {
         screen="AdminMedia"
         purpose="Everything a counsellor can attach to a message. Anything added here appears in the send panel immediately — no deploy, no waiting."
         steps={[
-          "Add a document, video, image or link. Videos up to 200 MB; under 16 MB they play inside the chat, larger ones send as a streaming link.",
+          "Add a document, video, image or link. Videos up to 500 MB; under 16 MB they play inside the chat, larger ones send as a streaming link.",
           "A file uploaded here can be tracked, so you see who opened the syllabus and how often. A Google Drive or YouTube link has no size limit but its opens cannot be counted.",
           "The globe on a video puts it on the public Student Reviews page.",
           "Retire anything out of date. It stays in messages already sent but stops being offered.",
@@ -285,6 +301,14 @@ const AdminMedia: React.FC<Props> = ({ currentUser }) => {
                             sends as link
                           </span>
                         )}
+                        {mayEdit && can(currentUser, 'CONTENT_MANAGE') && a.type === 'VIDEO' && a.active !== false && (
+                          <label title="Choose a cover photo" className="relative grid place-items-center w-7 h-7 rounded-lg text-gray-400 hover:text-orange-600 focus-within:ring-2 focus-within:ring-orange-500 shrink-0">
+                            {coverBusy === a.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
+                            <input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Cover photo for ${a.name}`} disabled={coverBusy !== null}
+                              className="absolute inset-0 w-full opacity-0 cursor-pointer disabled:cursor-wait"
+                              onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void setCover(a, file); }} />
+                          </label>
+                        )}
                         {a.tracked && (
                           <span title="Opening this is recorded against the lead"
                             className="hidden sm:inline-flex items-center gap-1 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded-md shrink-0">
@@ -353,7 +377,7 @@ const AdminMedia: React.FC<Props> = ({ currentUser }) => {
                 </button>
               </div>
 
-              <div className="space-y-3">
+              <fieldset disabled={busy} className="space-y-3">
                 <div>
                   <label htmlFor="am-name" className="block text-xs font-semibold text-gray-500 mb-1">
                     What a counsellor will see
@@ -426,7 +450,7 @@ const AdminMedia: React.FC<Props> = ({ currentUser }) => {
                           ? <Upload className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                   {(adding !== 'LINK' && (adding === 'PDF' || mode === 'upload')) ? 'Upload' : 'Add'}
                 </button>
-              </div>
+              </fieldset>
             </motion.div>
           </motion.div>
         )}
