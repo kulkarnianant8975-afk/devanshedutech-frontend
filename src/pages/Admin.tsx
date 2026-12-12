@@ -21,6 +21,7 @@ import {
   Megaphone,
   CalendarRange,
   MessageSquareText,
+  MessageCircle,
   Clock,
   FolderOpen,
   UserPlus,
@@ -53,6 +54,7 @@ import AdminActivity from '../components/admin/AdminActivity';
 import AdminReviews from '../components/admin/AdminReviews';
 import AdminScripts from '../components/admin/AdminScripts';
 import LeadDrawer from '../components/admin/LeadDrawer';
+import AdminInbox from '../components/admin/AdminInbox';
 
 /** Initials for the avatar, so a missing photo needs no network request. */
 const initialsOf = (name: string) =>
@@ -238,6 +240,7 @@ const Admin = () => {
     { id: 'dashboard',       label: 'Dashboard',       icon: LayoutDashboard, show: can(user, 'REPORT_VIEW') },
     { id: 'board',           label: 'Pipeline',        icon: Columns3,        show: can(user, 'LEAD_VIEW_ALL') || can(user, 'LEAD_VIEW_OWN') },
     { id: 'leads',           label: 'Student Leads',   icon: Users,           show: can(user, 'LEAD_VIEW_ALL') || can(user, 'LEAD_VIEW_OWN') },
+    { id: 'inbox',           label: 'WhatsApp Chats',  icon: MessageCircle,   show: can(user, 'LEAD_VIEW_ALL') || can(user, 'LEAD_VIEW_OWN') },
     { id: 'demo_fees', label: 'Paid Demos', icon: CalendarDays, show: canAny(user, 'LEAD_VIEW_ALL', 'LEAD_VIEW_OWN') },
     { id: 'demos',           label: 'Demos',           icon: CalendarDays,    show: can(user, 'LEAD_VIEW_ALL') || can(user, 'LEAD_VIEW_OWN') },
     { id: 'activity',        label: 'Follow-up log',   icon: History,         show: canAny(user, 'LEAD_VIEW_ALL', 'LEAD_VIEW_OWN') },
@@ -414,6 +417,7 @@ const Admin = () => {
             {currentTab === 'media' && <AdminMedia currentUser={user} />}
             {currentTab === 'dashboard' && <AdminDashboard currentUser={user} />}
             {currentTab === 'leads' && <AdminLeads currentUser={user} />}
+            {currentTab === 'inbox' && <AdminInbox currentUser={user} onOpenLead={setNotifiedLeadId} />}
             {currentTab === 'courses' && <AdminCourses />}
             {currentTab === 'hiring' && <AdminHiring />}
             {currentTab === 'mentors' && <AdminMentors />}

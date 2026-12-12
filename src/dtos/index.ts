@@ -818,3 +818,26 @@ export interface ChatSendResultDTO {
   handoffUrl?: string | null;
   chat: ChatViewDTO;
 }
+
+/** One student's conversation in the WhatsApp inbox. */
+export interface InboxConversationDTO {
+  leadId: string;
+  name: string;
+  phone?: string | null;
+  course?: string | null;
+  owner?: string | null;
+  lastKind: ChatKind;
+  lastText?: string | null;
+  lastAt: string;
+  /** The student wrote last: somebody should answer. */
+  waiting: boolean;
+  windowOpen: boolean;
+  aiPaused: boolean;
+  optedOut: boolean;
+  messages: number;
+}
+
+export interface InboxDTO {
+  conversations: InboxConversationDTO[];
+  waiting: number;
+}

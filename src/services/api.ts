@@ -45,7 +45,7 @@ import {
   CreateUserDTO,
   AuditEntryDTO,
   RoleName,
-  AiReplySettingsDTO, AiReplyViewDTO, AiPreviewDTO, ChatViewDTO, ChatSendResultDTO,
+  AiReplySettingsDTO, AiReplyViewDTO, AiPreviewDTO, ChatViewDTO, ChatSendResultDTO, InboxDTO,
 } from '../dtos';
 
 export const backendUrl = import.meta.env.VITE_BACKEND_URL || '';
@@ -411,4 +411,7 @@ export const chatService = {
     api.post<ChatSendResultDTO>(`/leads/${leadId}/whatsapp`, { text }).then(res => res.data),
   pauseAi: (leadId: string, paused: boolean) =>
     api.patch<ChatViewDTO>(`/leads/${leadId}/ai`, { paused }).then(res => res.data),
+  /** Every conversation in the last 30 days, newest first. show: all | waiting | ai */
+  inbox: (params: { q?: string; show?: 'all' | 'waiting' | 'ai' } = {}) =>
+    api.get<InboxDTO>('/whatsapp/inbox', { params }).then(res => res.data),
 };
