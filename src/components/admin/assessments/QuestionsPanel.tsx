@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Copy, Plus, Search, Trash2 } from 'lucide-react';
 import { QuestionType, toPortalError } from '../../../portal/api';
-import { BankQuestion, QuestionInput, StaffCourse, staffApi } from '../../../portal/staffApi';
+import { BankQuestion, QuestionInput, StaffCourse, StaffDataset, staffApi } from '../../../portal/staffApi';
 import { Button, Card, Chip, Empty, ErrorNote, Spinner, TYPE_LABEL } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
-import { CodeFields, SqlFields, blankCode, blankSql } from './LabEditors';
+import { CodeFields, DsFields, SqlFields, blankCode, blankSql } from './LabEditors';
 
-const TYPES: QuestionType[] = ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'NUMERIC', 'SHORT_ANSWER', 'OUTPUT_PREDICTION', 'DEBUGGING', 'CASE_STUDY', 'MANUAL', 'CODING', 'SQL'];
+const TYPES: QuestionType[] = ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'NUMERIC', 'SHORT_ANSWER', 'OUTPUT_PREDICTION', 'DEBUGGING', 'CASE_STUDY', 'MANUAL', 'CODING', 'SQL', 'DATA_SCIENCE'];
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
 const blank = (courseId: string): QuestionInput => ({
@@ -41,7 +41,7 @@ const tidy = (q: QuestionInput): QuestionInput => {
   };
 };
 
-const Editor: React.FC<{ initial: QuestionInput; id: string | null; runnable: string[]; onClose: (saved: boolean) => void }> = ({ initial, id, runnable, onClose }) => {
+const Editor: React.FC<{ initial: QuestionInput; id: string | null; runnable: string[]; datasets: StaffDataset[]; onClose: (saved: boolean) => void }> = ({ initial, id, runnable, datasets, onClose }) => {
   const toast = useToast();
   const [q, setQ] = useState<QuestionInput>(initial);
   const [busy, setBusy] = useState(false);
@@ -93,11 +93,14 @@ const Editor: React.FC<{ initial: QuestionInput; id: string | null; runnable: st
         <textarea className={field} rows={3} value={q.body.prompt} onChange={e => setBody({ prompt: e.target.value })} /></label>
       {q.type === 'CASE_STUDY' && <label className="block text-sm"><span className="mb-1 block text-gray-500">Passage or case</span>
         <textarea className={field} rows={5} value={q.body.passage ?? ''} onChange={e => setBody({ passage: e.target.value })} /></label>}
-      {q.type !== 'CODING' && q.type !== 'SQL' && <label className="block text-sm"><span className="mb-1 block text-gray-500">Code shown with the question (optional)</span>
+      {q.type !== 'CODING' && q.type !== 'SQL' && q.type !== 'DATA_SCIENCE' && <label className="block text-sm"><span className="mb-1 block text-gray-500">Code shown with the question (optional)</span>
         <textarea className={`${field} font-mono`} rows={4} value={q.body.snippet ?? ''} onChange={e => setBody({ snippet: e.target.value })} spellCheck={false} /></label>}
       {q.type === 'CODING' && (
         <CodeFields spec={q.body.code ?? blankCode().spec} codeKey={q.key?.code ?? blankCode().key} runnable={runnable}
           onSpec={code => setBody({ code })} onKey={code => setKey({ code })} />
+      )}
+      {q.type === 'DATA_SCIENCE' && (
+        <DsFields spec={q.body.ds} dsKey={q.key?.ds} datasets={datasets} onSpec={ds => setBody({ ds })} onKey={ds => setKey({ ds })} />
       )}
       {q.type === 'SQL' && (
         <SqlFields spec={q.body.sql ?? blankSql().spec} sqlKey={q.key?.sql ?? blankSql().key} onSpec={sql => setBody({ sql })} onKey={sql => setKey({ sql })} />
@@ -143,13 +146,14 @@ const Editor: React.FC<{ initial: QuestionInput; id: string | null; runnable: st
       )}
       <label className="block text-sm"><span className="mb-1 block text-gray-500">Explanation shown with the result (optional)</span>
         <textarea className={field} rows={2} value={q.key?.explanation ?? ''} onChange={e => setKey({ explanation: e.target.value })} /></label>
+      {q.type === 'DATA_SCIENCE' && <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-700">When you save, the starter notebook is run in the sandbox to check it works from the top.</p>}
       {(q.type === 'CODING' || q.type === 'SQL') && (
         <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-700">When you save, the reference solution is run in the code runner against every test. The question can go in a published test only once that passes. This takes a few seconds.</p>
       )}
       {check && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert"><p className="font-semibold">The check did not pass</p><p className="mt-1 whitespace-pre-wrap">{check}</p></div>}
       <div className="flex justify-end gap-3">
         <Button tone="ghost" busy={busy} onClick={() => save('DRAFT')}>Save as draft</Button>
-        <Button busy={busy} onClick={() => save('ACTIVE')}>{q.type === 'CODING' || q.type === 'SQL' ? 'Save and check' : 'Save question'}</Button>
+        <Button busy={busy} onClick={() => save('ACTIVE')}>{q.type === 'CODING' || q.type === 'SQL' || q.type === 'DATA_SCIENCE' ? 'Save and check' : 'Save question'}</Button>
       </div>
     </Card>
   );
@@ -162,6 +166,8 @@ const QuestionsPanel: React.FC<{ course: StaffCourse; canManage: boolean; runnab
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [editing, setEditing] = useState<{ id: string | null; value: QuestionInput } | null>(null);
+  const [datasets, setDatasets] = useState<StaffDataset[]>([]);
+  useEffect(() => { staffApi.datasets(course.id).then(setDatasets).catch(() => setDatasets([])); }, [course.id]);
 
   const load = useCallback(async () => {
     try { setList(await staffApi.questions(course.id, q || undefined, type || undefined)); setError(''); }
@@ -169,7 +175,7 @@ const QuestionsPanel: React.FC<{ course: StaffCourse; canManage: boolean; runnab
   }, [course.id, q, type]);
   useEffect(() => { const t = window.setTimeout(load, 250); return () => window.clearTimeout(t); }, [load]);
 
-  if (editing) return <Editor id={editing.id} initial={editing.value} runnable={runnable} onClose={saved => { setEditing(null); if (saved) load(); }} />;
+  if (editing) return <Editor id={editing.id} initial={editing.value} runnable={runnable} datasets={datasets} onClose={saved => { setEditing(null); if (saved) load(); }} />;
 
   return (
     <div className="space-y-4">

@@ -7,6 +7,7 @@ import {
 import { LabStatus, PaperQuestion, PaperView, Receipt, ResponseValue, isLab, portalApi, toPortalError } from '../api';
 import CodeWorkspace from '../lab/CodeWorkspace';
 import SqlWorkspace from '../lab/SqlWorkspace';
+import DataStudio from '../lab/DataStudio';
 import {
   Answers, applySaved, change, counts, forgetLease, formatClock, fromServer, hasPending, isAnswered, paletteState, pending,
   recallLease, rememberLease, remainingMs, saveState, serverOffset, visit,
@@ -23,9 +24,6 @@ const FINALIZED: Record<string, string> = {
   STAFF: 'Your instructor closed the test. Your saved answers were submitted.',
   POLICY: 'The test was submitted under the rules shown before you started. Your saved answers are kept, and you can ask for a review.',
 };
-
-/** The data science studio arrives in its own module; until it loads, the question is still answerable later. */
-const DataStudioSlot: React.FC = () => <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">The data science studio is loading.</p>;
 
 const Exam: React.FC = () => {
   const { testId = '' } = useParams();
@@ -500,8 +498,9 @@ const Exam: React.FC = () => {
         )}
       </header>
 
-      <div className={cx('mx-auto grid gap-6 px-4 py-6', lab ? 'max-w-[1700px]' : 'max-w-6xl lg:grid-cols-[minmax(0,1fr)_280px]')}>
-        <main>
+      <div className={cx('mx-auto grid gap-6 px-4 py-6', lab ? 'max-w-[1700px] grid-cols-[minmax(0,1fr)]' : 'max-w-6xl lg:grid-cols-[minmax(0,1fr)_280px]')}>
+        {/* min-w-0: a long line of code scrolls inside its editor and never widens the page. */}
+        <main className="min-w-0">
           <Card className={lab ? 'p-4' : 'p-6'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-gray-500">{current.section.title || 'Section'} · Question {index + 1} of {questions.length}</p>
@@ -518,7 +517,8 @@ const Exam: React.FC = () => {
                   attemptId={paper.attemptId} lease={paper.lease} practice={policy === 'PRACTICE'} available={labStatus ? (labStatus.available ? labStatus.languages : []) : null} flushNow={flush} />}
                 {q.type === 'SQL' && <SqlWorkspace key={q.id} q={q} response={a?.response ?? null} saved={paper.answers[q.id]} onChange={r => setResponse(q, r)}
                   attemptId={paper.attemptId} lease={paper.lease} practice={policy === 'PRACTICE'} available={labStatus ? labStatus.available && labStatus.sql : null} flushNow={flush} />}
-                {q.type === 'DATA_SCIENCE' && <DataStudioSlot />}
+                {q.type === 'DATA_SCIENCE' && <DataStudio key={q.id} q={q} response={a?.response ?? null} saved={paper.answers[q.id]} onChange={r => setResponse(q, r)}
+                  attemptId={paper.attemptId} lease={paper.lease} practice={policy === 'PRACTICE'} available={labStatus ? labStatus.available && labStatus.ds : null} flushNow={flush} />}
               </div>
             )}
             {!lab && q.body.passage && <div className="mt-4 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl bg-gray-50 p-4 text-sm text-gray-800" tabIndex={0}>{q.body.passage}</div>}

@@ -87,6 +87,9 @@ export const staffApi = {
   verifyQuestion: (id: string) => http.post<BankQuestion>(`/portal/admin/questions/${id}/verify`, {}, { timeout: 180000 }).then(r => r.data),
   regradeLabs: (attemptId: string) => post<{ requeued: number }>(`/attempts/${attemptId}/regrade-labs`),
 
+  datasets: (courseId: string) => get<StaffDataset[]>('/datasets', { courseId }),
+  createDataset: (body: DatasetInput) => post<StaffDataset>('/datasets', body),
+
   series: (courseId: string) => get<StaffSeries[]>('/series', { courseId }),
   saveSeries: (id: string | null, body: Partial<StaffSeries>) => (id ? put<StaffSeries>(`/series/${id}`, body) : post<StaffSeries>('/series', body)),
   test: (id: string) => get<StaffTest>(`/tests/${id}`),
@@ -108,6 +111,16 @@ export const staffApi = {
   voidAttempt: (id: string, reason: string) => post(`/attempts/${id}/void`, { reason }),
   marking: () => get<{ attemptId: string; testId: string; test: string; student: string; submittedAt?: string; toMark: number }[]>('/marking'),
 };
+
+export interface StaffDataset {
+  id: string; courseId: string; name: string; version: number; description?: string | null; task: 'classification' | 'regression' | 'clustering';
+  target?: string | null; idColumn: string; dictionary?: { column: string; meaning?: string | null; unit?: string | null }[];
+  stats: { rows: number; columns: number; fields: { name: string; type: string; missing: number; unique: number }[] }; testRows: number; createdAt?: string;
+}
+export interface DatasetInput {
+  courseId: string; name: string; description?: string; task: string; targetColumn?: string; idColumn?: string;
+  dictionary?: { column: string; meaning?: string; unit?: string }[]; csv: string; testFraction?: number; seed?: number;
+}
 
 export const emptyConfig = (): TestConfig => ({
   syllabus: '', allowedTools: '', integrityRules: '', passPercent: 40, rankingPolicy: 'FIRST', shuffleQuestions: false,

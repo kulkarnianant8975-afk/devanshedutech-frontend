@@ -110,6 +110,10 @@ export const TYPE_LABEL: Record<string, string> = {
 
 export const LANGUAGE_LABEL: Record<string, string> = { python: 'Python', javascript: 'JavaScript', java: 'Java', c: 'C', cpp: 'C++' };
 
+export const METRIC_LABEL: Record<string, string> = {
+  accuracy: 'Accuracy', f1: 'F1 score', roc_auc: 'ROC-AUC', mae: 'Mean absolute error', rmse: 'Root mean squared error', r2: 'R²',
+};
+
 export const OUTCOME_LABEL: Record<string, string> = {
   PASSED: 'Passed', WRONG: 'Wrong answer', RUNTIME_ERROR: 'Crashed', TIMEOUT: 'Too slow', MEMORY: 'Out of memory',
   OUTPUT_LIMIT: 'Printed too much', NOT_RUN: 'Not run', OK: 'Finished', COMPILE_ERROR: 'Did not compile',

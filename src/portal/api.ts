@@ -99,6 +99,22 @@ export interface SqlRunResult {
   truncated?: boolean; command?: string | null; timeMs?: number; mode?: string;
   error?: { message: string; detail?: string | null; hint?: string | null; line?: number | null; column?: number | null };
 }
+export interface ColumnStats {
+  name: string; type: 'number' | 'text'; missing: number; unique: number; min?: number | null; max?: number | null;
+  mean?: number | null; std?: number | null; median?: number | null; bins: { label: string; count: number }[];
+}
+export interface DatasetMeta {
+  name: string; version: number; description?: string | null; task: string; target?: string | null; idColumn: string;
+  dictionary?: { column: string; meaning?: string | null; unit?: string | null }[] | null;
+  stats: { rows: number; columns: number; fields: ColumnStats[] }; testRows: number; metric?: string | null;
+  higherIsBetter?: boolean | null; guided: boolean;
+}
+export interface DatasetPage { columns: string[]; rows: string[][]; total: number; matching: number; page: number; size: number; part: 'train' | 'test'; }
+export interface CellOutput {
+  type: 'stream' | 'text' | 'table' | 'image'; text?: string | null; stderr?: boolean | null; columns?: string[] | null;
+  rows?: (string | number | boolean | null)[][] | null; shape?: number[] | null; truncated?: boolean | null; png?: string | null;
+}
+export interface CellResult { ok: boolean; error?: string | null; gone?: boolean; outputs: CellOutput[]; }
 export interface LabStatus { available: boolean; languages: string[]; sql: boolean; ds: boolean; }
 
 export interface PaperView {
@@ -235,6 +251,16 @@ export const portalApi = {
     http.post<RunResult>(`/portal/attempts/${attemptId}/questions/${questionId}/run`, body, { ...lease(leaseId), timeout: 90000 }).then(r => r.data),
   gradeQuestion: (attemptId: string, leaseId: string, questionId: string, response: ResponseValue) =>
     http.post<GradeResult>(`/portal/attempts/${attemptId}/questions/${questionId}/grade`, response, { ...lease(leaseId), timeout: 180000 }).then(r => r.data),
+  dataset: (attemptId: string, questionId: string) =>
+    http.get<DatasetMeta>(`/portal/attempts/${attemptId}/questions/${questionId}/dataset`).then(r => r.data),
+  datasetRows: (attemptId: string, questionId: string, params: Record<string, unknown>) =>
+    http.get<DatasetPage>(`/portal/attempts/${attemptId}/questions/${questionId}/dataset/rows`, { params }).then(r => r.data),
+  dsOpen: (attemptId: string, leaseId: string, questionId: string) =>
+    http.post<{ ok: boolean; error?: string | null }>(`/portal/attempts/${attemptId}/questions/${questionId}/ds/open`, {}, { ...lease(leaseId), timeout: 150000 }).then(r => r.data),
+  dsExec: (attemptId: string, leaseId: string, questionId: string, code: string) =>
+    http.post<CellResult>(`/portal/attempts/${attemptId}/questions/${questionId}/ds/exec`, { code }, { ...lease(leaseId), timeout: 90000 }).then(r => r.data),
+  dsInterrupt: (attemptId: string, leaseId: string, questionId: string) =>
+    http.post(`/portal/attempts/${attemptId}/questions/${questionId}/ds/interrupt`, {}, lease(leaseId)).then(() => undefined),
   runSql: (attemptId: string, leaseId: string, questionId: string, sql: string, reset = false) =>
     http.post<SqlRunResult>(`/portal/attempts/${attemptId}/questions/${questionId}/sql`, { sql, reset }, { ...lease(leaseId), timeout: 60000 }).then(r => r.data),
 };

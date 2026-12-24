@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { CodeKey, CodeSpec, SqlKey, SqlSpec } from '../../../portal/api';
+import { CodeKey, CodeSpec, DsKey, DsSpec, SqlKey, SqlSpec } from '../../../portal/api';
+import { StaffDataset } from '../../../portal/staffApi';
 import { Button, LANGUAGE_LABEL } from '../../../portal/ui';
 
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
@@ -67,6 +68,49 @@ export const CodeFields: React.FC<{ spec: CodeSpec; codeKey: CodeKey; runnable: 
         {codeKey.compare === 'NUMERIC' && <label className="text-sm"><span className="mb-1 block text-gray-500">Tolerance</span><input type="number" step="any" min={0} className={field} value={codeKey.tolerance ?? 0} onChange={e => onKey({ ...codeKey, tolerance: Number(e.target.value) })} /></label>}
         <label className="text-sm"><span className="mb-1 block text-gray-500">Graded submissions allowed</span><input type="number" min={1} max={100} className={field} value={codeKey.maxSubmissions ?? 20} onChange={e => onKey({ ...codeKey, maxSubmissions: Number(e.target.value) })} /></label>
       </div>
+    </div>
+  );
+};
+
+const METRICS: Record<string, { id: string; label: string }[]> = {
+  classification: [{ id: 'accuracy', label: 'Accuracy (higher is better)' }, { id: 'f1', label: 'F1 score (higher is better)' }, { id: 'roc_auc', label: 'ROC-AUC, from probabilities (higher is better)' }],
+  regression: [{ id: 'rmse', label: 'RMSE (lower is better)' }, { id: 'mae', label: 'MAE (lower is better)' }, { id: 'r2', label: 'R² (higher is better)' }],
+  clustering: [],
+};
+const CELL_BREAK = '\n# %%\n';
+
+/** A data science question: which dataset, how the model is judged, and what the notebook starts with. */
+export const DsFields: React.FC<{ spec: DsSpec | null | undefined; dsKey: DsKey | null | undefined; datasets: StaffDataset[]; onSpec: (s: DsSpec) => void; onKey: (k: DsKey) => void }> = ({ spec, dsKey, datasets, onSpec, onKey }) => {
+  const chosen = datasets.find(d => d.id === spec?.datasetId);
+  const s: DsSpec = spec ?? { datasetId: '', guided: true, starterCells: [], maxGraded: 10 };
+  const k: DsKey = dsKey ?? { zeroAt: null, fullAt: null, rerun: true };
+  const choose = (id: string) => {
+    const d = datasets.find(x => x.id === id);
+    const metric = d ? METRICS[d.task]?.[0]?.id ?? null : null;
+    onSpec({ ...s, datasetId: id, target: d?.target ?? null, idColumn: d?.idColumn ?? null, task: d?.task ?? null, metric, higherIsBetter: metric ? !['rmse', 'mae'].includes(metric) : null });
+  };
+  return (
+    <div className="space-y-4">
+      {datasets.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">There is no dataset for this course yet. Add one in the Datasets tab first.</p>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="text-sm"><span className="mb-1 block text-gray-500">Dataset</span>
+          <select className={field} value={s.datasetId} onChange={e => choose(e.target.value)}><option value="">Choose…</option>
+            {datasets.map(d => <option key={d.id} value={d.id}>{d.name} v{d.version} ({d.task}, {d.stats.rows} + {d.testRows} rows)</option>)}</select></label>
+        {chosen && chosen.task !== 'clustering' && <label className="text-sm"><span className="mb-1 block text-gray-500">Judged by</span>
+          <select className={field} value={s.metric ?? ''} onChange={e => onSpec({ ...s, metric: e.target.value, higherIsBetter: !['rmse', 'mae'].includes(e.target.value) })}>
+            {(METRICS[chosen.task] ?? []).map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>}
+      </div>
+      {chosen && chosen.task !== 'clustering' && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Score that earns no marks (a baseline)</span><input type="number" step="any" className={field} value={k.zeroAt ?? ''} onChange={e => onKey({ ...k, zeroAt: e.target.value === '' ? null : Number(e.target.value) })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Score that earns full marks</span><input type="number" step="any" className={field} value={k.fullAt ?? ''} onChange={e => onKey({ ...k, fullAt: e.target.value === '' ? null : Number(e.target.value) })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Graded submissions allowed</span><input type="number" min={1} max={50} className={field} value={s.maxGraded ?? 10} onChange={e => onSpec({ ...s, maxGraded: Number(e.target.value) })} /></label>
+        </div>
+      )}
+      {chosen?.task === 'clustering' && <p className="text-sm text-gray-600">A clustering project has no answer column: the notebook is checked to run from the top, and you mark it by hand using the guide below.</p>}
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-[#FF6A00]" checked={s.guided !== false} onChange={e => onSpec({ ...s, guided: e.target.checked })} /> Offer the guided model builder (turn off for an exam where students must write the code)</label>
+      <label className="block text-sm"><span className="mb-1 block text-gray-500">Starter notebook. Separate cells with a line that says <code># %%</code>. <code>df</code> and <code>test</code> are already loaded.</span>
+        <textarea rows={7} spellCheck={false} className={mono} value={(s.starterCells ?? []).join(CELL_BREAK)} onChange={e => onSpec({ ...s, starterCells: e.target.value.split(/\n# %%\n/) })} /></label>
     </div>
   );
 };

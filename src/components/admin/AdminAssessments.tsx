@@ -8,6 +8,7 @@ import TestsPanel from './assessments/TestsPanel';
 import QuestionsPanel from './assessments/QuestionsPanel';
 import StudentsPanel from './assessments/StudentsPanel';
 import MarkingPanel from './assessments/MarkingPanel';
+import DatasetsPanel from './assessments/DatasetsPanel';
 
 /**
  * Tests: where staff build, run and mark assessments for the student portal.
@@ -15,7 +16,7 @@ import MarkingPanel from './assessments/MarkingPanel';
  * Everything is per course. An instructor sees only the courses assigned to them; the server
  * decides that, this screen only reflects it.
  */
-type Tab = 'tests' | 'questions' | 'students' | 'marking';
+type Tab = 'tests' | 'questions' | 'datasets' | 'students' | 'marking';
 
 const AdminAssessments: React.FC = () => {
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -44,6 +45,7 @@ const AdminAssessments: React.FC = () => {
   const tabs: { id: Tab; label: string; show: boolean }[] = [
     { id: 'tests', label: 'Tests', show: true },
     { id: 'questions', label: 'Question bank', show: true },
+    { id: 'datasets', label: 'Datasets', show: true },
     { id: 'students', label: 'Students', show: true },
     { id: 'marking', label: `Marking${overview.awaitingMarking ? ` (${overview.awaitingMarking})` : ''}`, show: overview.canGrade },
   ];
@@ -96,6 +98,7 @@ const AdminAssessments: React.FC = () => {
           </div>
           {course && tab === 'tests' && <TestsPanel key={course.id} course={course} canManage={overview.canManage} canGrade={overview.canGrade} />}
           {course && tab === 'questions' && <QuestionsPanel key={course.id} course={course} canManage={overview.canManage} runnable={overview.runner.available ? overview.runner.languages : []} />}
+          {course && tab === 'datasets' && <DatasetsPanel key={course.id} course={course} canManage={overview.canManage} />}
           {course && tab === 'students' && <StudentsPanel key={course.id} course={course} canManage={overview.canManageStudents} />}
           {tab === 'marking' && <MarkingPanel canGrade={overview.canGrade} onChanged={load} />}
         </>
