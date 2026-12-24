@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Copy, Plus, Search, Trash2 } from 'lucide-react';
+import { Copy, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { QuestionType, toPortalError } from '../../../portal/api';
 import { BankQuestion, QuestionInput, StaffCourse, StaffDataset, staffApi } from '../../../portal/staffApi';
 import { Button, Card, Chip, Empty, ErrorNote, Spinner, TYPE_LABEL } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
 import { CodeFields, DsFields, SqlFields, blankCode, blankSql } from './LabEditors';
+import QuestionImport from './QuestionImport';
 
 const TYPES: QuestionType[] = ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'NUMERIC', 'SHORT_ANSWER', 'OUTPUT_PREDICTION', 'DEBUGGING', 'CASE_STUDY', 'MANUAL', 'CODING', 'SQL', 'DATA_SCIENCE'];
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
@@ -36,7 +37,7 @@ const tidy = (q: QuestionInput): QuestionInput => {
       value: q.type === 'NUMERIC' ? q.key?.value ?? null : null,
       tolerance: q.type === 'NUMERIC' ? q.key?.tolerance ?? 0 : null,
       accepted: q.type === 'SHORT_ANSWER' || q.type === 'OUTPUT_PREDICTION' ? (q.key?.accepted ?? []).filter(a => a.trim() !== '') : null,
-      caseSensitive: q.key?.caseSensitive ?? null, explanation: q.key?.explanation?.trim() || null, hint: null, rubric: q.key?.rubric?.trim() || null,
+      caseSensitive: q.key?.caseSensitive ?? null, explanation: q.key?.explanation?.trim() || null, hint: q.key?.hint?.trim() || null, rubric: q.key?.rubric?.trim() || null,
     },
   };
 };
@@ -146,6 +147,8 @@ const Editor: React.FC<{ initial: QuestionInput; id: string | null; runnable: st
       )}
       <label className="block text-sm"><span className="mb-1 block text-gray-500">Explanation shown with the result (optional)</span>
         <textarea className={field} rows={2} value={q.key?.explanation ?? ''} onChange={e => setKey({ explanation: e.target.value })} /></label>
+      <label className="block text-sm"><span className="mb-1 block text-gray-500">Hint (optional). A student can ask for it in practice only, never in an exam.</span>
+        <input className={field} value={q.key?.hint ?? ''} onChange={e => setKey({ hint: e.target.value })} /></label>
       {q.type === 'DATA_SCIENCE' && <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-700">When you save, the starter notebook is run in the sandbox to check it works from the top.</p>}
       {(q.type === 'CODING' || q.type === 'SQL') && (
         <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-700">When you save, the reference solution is run in the code runner against every test. The question can go in a published test only once that passes. This takes a few seconds.</p>
@@ -167,6 +170,7 @@ const QuestionsPanel: React.FC<{ course: StaffCourse; canManage: boolean; runnab
   const [type, setType] = useState('');
   const [editing, setEditing] = useState<{ id: string | null; value: QuestionInput } | null>(null);
   const [datasets, setDatasets] = useState<StaffDataset[]>([]);
+  const [importing, setImporting] = useState(false);
   useEffect(() => { staffApi.datasets(course.id).then(setDatasets).catch(() => setDatasets([])); }, [course.id]);
 
   const load = useCallback(async () => {
@@ -187,8 +191,10 @@ const QuestionsPanel: React.FC<{ course: StaffCourse; canManage: boolean; runnab
         <select aria-label="Question type" value={type} onChange={e => setType(e.target.value)} className={`${field} w-auto`}>
           <option value="">Every type</option>{TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
         </select>
+        {canManage && <Button tone="ghost" onClick={() => setImporting(true)}><Upload size={16} aria-hidden="true" /> Import from a file</Button>}
         {canManage && <Button onClick={() => setEditing({ id: null, value: blank(course.id) })}><Plus size={16} /> New question</Button>}
       </div>
+      {importing && <QuestionImport course={course} onClose={imported => { setImporting(false); if (imported) load(); }} />}
       {error && <ErrorNote onRetry={load}>{error}</ErrorNote>}
       {!list ? <Spinner /> : list.length === 0 ? <Empty title="No questions yet">Write the first question for {course.name}.</Empty> : (
         <Card className="divide-y divide-gray-100">

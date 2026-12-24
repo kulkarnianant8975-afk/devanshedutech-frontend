@@ -12,6 +12,7 @@ import TestDetails from '../portal/pages/TestDetails';
 import Exam from '../portal/pages/Exam';
 import Result from '../portal/pages/Result';
 import Rankings from '../portal/pages/Rankings';
+import ReviewList from '../portal/pages/ReviewList';
 
 /**
  * The student portal: its own shell, signed in through the site's existing session.
@@ -40,6 +41,13 @@ const Portal: React.FC = () => {
   }, []);
 
   useEffect(() => { check(); }, [check]);
+
+  // Arriving from the public website by a link keeps that page's marketing tags loaded. One
+  // fresh load of the portal's own address drops them (index.html leaves them out for /portal).
+  useEffect(() => {
+    const w = window as unknown as { __marketingTags?: boolean };
+    if (w.__marketingTags) window.location.replace(window.location.href);
+  }, []);
 
   const signOut = async () => {
     try { await portalApi.logout(); } catch { /* the session is gone either way */ }
@@ -96,10 +104,11 @@ const Portal: React.FC = () => {
     <div className="min-h-screen bg-background">
       <a href="#portal-main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:shadow">Skip to content</a>
       <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
           <Link to="/portal" aria-label="Student portal home" className="shrink-0"><Logo /></Link>
-          <nav aria-label="Portal" className="flex items-center gap-1 text-sm font-medium">
+          <nav aria-label="Portal" className="flex flex-wrap items-center gap-1 text-sm font-medium">
             <Link to="/portal" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Dashboard</Link>
+            <Link to="/portal/review" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Review list</Link>
             <Link to="/portal/password" className="hidden rounded-lg px-3 py-2 text-secondary hover:text-primary sm:inline-flex sm:items-center sm:gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><KeyRound size={15} aria-hidden="true" /> Password</Link>
             <span className="hidden px-3 text-gray-500 md:inline">{me?.name}</span>
             <button onClick={signOut} className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -119,6 +128,7 @@ const Portal: React.FC = () => {
             <Route path="course/:course/rankings" element={<Rankings />} />
             <Route path="test/:testId" element={<TestDetails />} />
             <Route path="result/:attemptId" element={<Result />} />
+            <Route path="review" element={<ReviewList />} />
             <Route path="*" element={<ErrorNote>That page does not exist. <Link to="/portal" className="underline">Go to the dashboard</Link>.</ErrorNote>} />
           </Routes>
         )}

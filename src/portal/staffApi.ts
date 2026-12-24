@@ -4,7 +4,7 @@ import { AnswerKey, Board, LabFeedback, QuestionBody, QuestionType, ResponseValu
 
 export interface StaffCourse { id: string; name: string; slug?: string | null; batches: { id: string; name: string; startDate?: string }[]; students: number; series: number; }
 export interface RunnerStatus { available: boolean; configured: boolean; languages: string[]; sql: boolean; ds: boolean; problems: string[]; queue: { queued: number; running: number; failed: number }; }
-export interface Overview { courses: StaffCourse[]; canManage: boolean; canGrade: boolean; canManageStudents: boolean; awaitingMarking: number; runner: RunnerStatus; serverNow: string; }
+export interface Overview { courses: StaffCourse[]; canManage: boolean; canGrade: boolean; canManageStudents: boolean; canAssignStaff?: boolean; awaitingMarking: number; runner: RunnerStatus; serverNow: string; }
 
 export interface BankQuestion {
   id: string; courseId: string; type: QuestionType; title?: string | null; module?: string | null; topic?: string | null; tags?: string | null;
@@ -110,7 +110,62 @@ export const staffApi = {
   recover: (id: string, reason: string) => post(`/attempts/${id}/recover`, { reason }),
   voidAttempt: (id: string, reason: string) => post(`/attempts/${id}/void`, { reason }),
   marking: () => get<{ attemptId: string; testId: string; test: string; student: string; submittedAt?: string; toMark: number }[]>('/marking'),
+
+  analytics: (testId: string) => get<TestAnalytics>(`/tests/${testId}/analytics`),
+  notStarted: (testId: string) => get<{ userId: string; name: string; batch?: string | null }[]>(`/tests/${testId}/not-started`),
+  /** The results file is fetched with the session, then handed to the browser to save. */
+  exportResults: async (testId: string) => {
+    const res = await http.get<Blob>(`/portal/admin/tests/${testId}/export.csv`, { responseType: 'blob' });
+    const named = /filename="([^"]+)"/.exec(String(res.headers['content-disposition'] ?? ''));
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = named?.[1] ?? 'results.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+  unexempt: (testId: string, userId: string) => http.delete(`/portal/admin/tests/${testId}/exemptions/${userId}`).then(() => undefined),
+  importQuestions: (courseId: string, csv: string, commit: boolean) =>
+    http.post<ImportResult>('/portal/admin/questions/import', { courseId, csv, commit }, { timeout: 120000 }).then(r => r.data),
+
+  reviews: (status: 'OPEN' | 'ACCEPTED' | 'DECLINED' = 'OPEN') => get<StaffReview[]>('/reviews', { status }),
+  resolveReview: (id: string, accepted: boolean, reply: string) => post<{ id: string; status: string }>(`/reviews/${id}/resolve`, { accepted, reply }),
+
+  accommodation: (userId: string) => get<Accommodation>(`/students/${userId}/accommodation`),
+  setAccommodation: (userId: string, body: Omit<Accommodation, 'userId'>) => put<Accommodation>(`/students/${userId}/accommodation`, body),
+
+  staff: () => get<StaffMember[]>('/staff'),
+  setScope: (userId: string, courses: { courseId: string; batchId?: string | null }[]) => put(`/staff/${userId}/scope`, { courses }),
 };
+
+export interface TestAnalytics {
+  eligible: number; started: number; submitted: number; graded: number; completion?: number | null; average?: number | null;
+  median?: number | null; highest?: number | null; lowest?: number | null; passRate?: number | null;
+  distribution: { label: string; count: number }[];
+  questions: { id: string; title: string; type: QuestionType; topic?: string | null; average: number; fullMarks: number; skipped: number; answeredBy: number }[];
+  topics: { topic: string; accuracy: number }[];
+  batches: { batch: string; students: number; average: number; passRate: number }[];
+}
+export interface ImportRow { line: number; type: string; title: string; topic: string; problems: string[]; saved: boolean; }
+export interface ImportResult { total: number; ready: number; saved: number; rows: ImportRow[]; }
+export interface StaffReview {
+  id: string; attemptId: string; testId: string; test: string; student: string; questionId?: string | null; question?: string | null;
+  message: string; status: string; reply?: string | null; createdAt: string; handledAt?: string | null;
+}
+export interface Accommodation { userId: string; extraTimePercent: number; allowClipboard: boolean; note?: string | null; }
+export interface StaffMember { userId: string; name: string; role: string; courses: { courseId: string; batchId?: string | null }[]; }
+
+/** The columns the question import understands, with one worked row of each common kind. */
+export const IMPORT_TEMPLATE = [
+  'type,title,topic,difficulty,marks,prompt,option_a,option_b,option_c,option_d,correct,tolerance,accepted,explanation',
+  'single choice,Mutable type,Lists,easy,1,Which of these is mutable?,tuple,list,str,int,b,,,A list can be changed after it is made',
+  'multiple choice,Even numbers,Numbers,easy,2,Which are even?,2,3,4,5,"a,c",,,2 and 4 divide by two',
+  'numeric,Half of seven,Arithmetic,easy,1,What is 7 / 2?,,,,,3.5,0.01,,',
+  'short answer,Function keyword,Functions,medium,1,Which keyword defines a function?,,,,,,,def,',
+  'manual,Explain a loop,Loops,medium,5,Explain in your own words what a for loop does.,,,,,,,,',
+].join('\n');
 
 export interface StaffDataset {
   id: string; courseId: string; name: string; version: number; description?: string | null; task: 'classification' | 'regression' | 'clustering';

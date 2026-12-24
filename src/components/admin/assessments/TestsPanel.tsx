@@ -7,6 +7,7 @@ import {
 import { Button, Card, Chip, Empty, ErrorNote, Spinner, KIND_LABEL, TYPE_LABEL, formatDuration, formatWhen } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
 import AttemptReview from './AttemptReview';
+import TestInsights from './TestInsights';
 
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 const KINDS = ['DAILY_PRACTICE', 'TOPIC_QUIZ', 'SECTIONAL', 'MOCK', 'FINAL', 'CODING_CHALLENGE', 'SQL_LAB', 'DATA_SCIENCE_PROJECT'];
@@ -116,6 +117,11 @@ const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: Sta
           <div className="flex flex-wrap items-center gap-3">
             <input aria-label="Section name" disabled={locked} className={`${field} max-w-xs font-semibold`} value={s.title} onChange={e => setSection(si, { title: e.target.value })} />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={locked} checked={s.mandatory} onChange={e => setSection(si, { mandatory: e.target.checked })} className="accent-[#FF6A00]" /> Compulsory</label>
+            <label className="flex items-center gap-2 text-sm" title="Leave empty and the section shares the test's time. With a limit, the section locks that long after the student first opens it.">
+              Own time limit
+              <input type="number" min={1} max={600} disabled={locked} placeholder="none" className={`${field} w-24`} value={s.timeLimitSeconds ? Math.round(s.timeLimitSeconds / 60) : ''}
+                onChange={e => setSection(si, { timeLimitSeconds: e.target.value ? Math.max(1, Number(e.target.value)) * 60 : null })} /> min
+            </label>
             {cfg.sections.length > 1 && !locked && <button onClick={() => setCfg({ sections: cfg.sections.filter((_, n) => n !== si) })} className="ml-auto text-sm text-red-600">Remove section</button>}
           </div>
           {s.items.length === 0 ? <p className="text-sm text-gray-500">No questions in this section yet.</p> : (
@@ -224,11 +230,12 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
   const [batchId, setBatchId] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [round, setRound] = useState(0);
 
   const load = useCallback(async () => {
     try {
       const [t, a, b] = await Promise.all([staffApi.test(test.id), staffApi.attempts(test.id), staffApi.testBoard(test.id, batchId || undefined)]);
-      setTest(t); setRows(a); setBoard(b); setError('');
+      setTest(t); setRows(a); setBoard(b); setError(''); setRound(n => n + 1);
     } catch (err) { setError(toPortalError(err).message); }
   }, [test.id, batchId]);
   useEffect(() => { load(); }, [load]);
@@ -296,6 +303,8 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
           </div>
         )}
       </Card>
+
+      <TestInsights testId={test.id} practice={test.policy === 'PRACTICE'} canManage={canManage} canGrade={canGrade} refreshKey={round} />
 
       {test.policy !== 'PRACTICE' && (
         <Card className="p-5">

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, CalendarClock, Clock, PlayCircle, Target, Trophy } from 'lucide-react';
 import { portalApi, toPortalError, TestCard } from '../api';
 import { Card, Chip, Empty, ErrorNote, Spinner, STATE, KIND_LABEL, formatDuration, formatWhen, fromNow, timeZoneName } from '../ui';
+import Notices from './Notices';
 
 const linkButton = 'inline-flex items-center justify-center gap-2 rounded-xl px-5 min-h-11 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-primary';
 
@@ -35,6 +36,8 @@ const Dashboard: React.FC = () => {
         <h1 className="text-2xl font-bold text-secondary">Hello, {data.student.name.split(' ')[0]}</h1>
         <p className="text-sm text-gray-500">Times are shown in {timeZoneName()}.</p>
       </div>
+
+      <Notices />
 
       {/* The one thing to do next always comes first. */}
       {resume ? (

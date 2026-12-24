@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Loader2, AlertCircle } from 'lucide-react';
 
 /** Small pieces shared by the portal's pages, in the site's own look: Poppins, white cards, orange actions. */
@@ -132,4 +132,40 @@ export const STATE: Record<string, { label: string; tone: keyof typeof CHIP }> =
 export const GRADING_LABEL: Record<string, string> = {
   SUBMITTED: 'Submitted', QUEUED: 'Queued for grading', GRADING: 'Being graded',
   AWAITING_REVIEW: 'Waiting for your instructor to mark some answers', GRADED: 'Graded',
+};
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Keeps the keyboard inside a dialog while it is open: focus moves in, Tab cycles within it,
+ * Escape closes it when that is allowed, and focus returns to where it was afterwards.
+ */
+export const useDialogFocus = <T extends HTMLElement>(open: boolean, onEscape?: () => void) => {
+  const ref = useRef<T>(null);
+  const escape = useRef(onEscape);
+  useEffect(() => { escape.current = onEscape; }, [onEscape]);
+  useEffect(() => {
+    const box = ref.current;
+    if (!open || !box) return;
+    const before = document.activeElement as HTMLElement | null;
+    const items = () => Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el => el.offsetParent !== null);
+    if (!box.contains(document.activeElement)) (box.querySelector<HTMLElement>('[autofocus]') ?? items()[0] ?? box).focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && escape.current) { e.preventDefault(); escape.current(); return; }
+      if (e.key !== 'Tab') return;
+      const list = items();
+      if (list.length === 0) { e.preventDefault(); return; }
+      const first = list[0], last = list[list.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || !box.contains(active)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      if (before && document.contains(before)) before.focus();
+    };
+  }, [open]);
+  return ref;
 };

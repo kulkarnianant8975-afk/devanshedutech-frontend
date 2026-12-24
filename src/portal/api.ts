@@ -67,7 +67,10 @@ export interface PaperQuestion {
   id: string; version: number; type: QuestionType; title?: string | null; topic?: string | null;
   body: QuestionBody; marks: number; negative: number; partial?: string | null;
 }
-export interface PaperSection { id: string; title?: string | null; mandatory: boolean; questions: PaperQuestion[]; }
+export interface PaperSection { id: string; title?: string | null; timeLimitSeconds?: number | null; mandatory: boolean; questions: PaperQuestion[]; }
+/** A section with its own time limit. Its clock starts when the section is first opened. */
+export interface SectionTimer { limitSeconds: number; closesAt?: string | null; locked: boolean; }
+export type SectionTimers = Record<string, SectionTimer>;
 
 export interface SavedAnswer {
   revision: number; response?: ResponseValue | null; flagged: boolean; visited: boolean; savedAt?: string | null;
@@ -123,6 +126,7 @@ export interface PaperView {
   sections: PaperSection[];
   answers: Record<string, SavedAnswer>;
   startedAt: string; deadlineAt: string; serverNow: string; strikes: number;
+  sectionTimers?: SectionTimers; clipboardAllowed?: boolean; bookmarks?: string[]; hints?: string[];
 }
 
 export interface Receipt {
@@ -181,10 +185,21 @@ export interface ResultQuestion {
 export interface ResultView extends Receipt {
   attemptNumber: number; courseId: string; seriesId: string; voided: boolean; released: boolean;
   score?: number; maxScore?: number; percent?: number; passed?: boolean | null; passPercent?: number; solutionsShown?: boolean;
-  sections?: { title?: string | null; awarded: number; max: number; questions: ResultQuestion[] }[];
+  sections?: { title?: string | null; awarded: number; max: number; seconds?: number | null; questions: ResultQuestion[] }[];
+  reviews?: ReviewRequest[]; bookmarks?: string[];
   topics?: { topic: string; awarded: number; max: number; accuracy: number }[];
   history?: { at: string; kind: string; oldScore?: number | null; newScore?: number | null; reason?: string | null }[];
   ranked?: boolean; rank?: Board | null; batchRank?: Board | null;
+}
+
+export interface ReviewRequest {
+  id: string; questionId?: string | null; message: string; status: 'OPEN' | 'ACCEPTED' | 'DECLINED'; reply?: string | null;
+  createdAt: string; handledAt?: string | null;
+}
+export interface PortalNotice { id: string; kind: string; title: string; body?: string | null; link?: string | null; createdAt: string; read: boolean; }
+export interface ReviewItem {
+  questionId: string; attemptId: string; test: string; title: string; topic?: string | null; type: QuestionType;
+  awarded?: number; marks?: number; outcome?: 'WRONG' | 'PARTIAL' | 'SKIPPED'; resultsOut?: boolean; createdAt?: string;
 }
 
 export interface Rankings {
@@ -245,6 +260,18 @@ export const portalApi = {
   submit: (attemptId: string, leaseId: string) =>
     http.post<Receipt>(`/portal/attempts/${attemptId}/submit`, {}, lease(leaseId)).then(r => r.data),
   result: (attemptId: string) => http.get<ResultView>(`/portal/attempts/${attemptId}/result`).then(r => r.data),
+
+  notices: () => http.get<{ unread: number; items: PortalNotice[] }>('/portal/notices').then(r => r.data),
+  noticesRead: () => http.post('/portal/notices/read').then(() => undefined),
+  reviewList: () => http.get<{ bookmarks: ReviewItem[]; mistakes: ReviewItem[] }>('/portal/review').then(r => r.data),
+  focusSection: (attemptId: string, leaseId: string, sectionId: string) =>
+    http.post<{ sectionTimers: SectionTimers; serverNow: string }>(`/portal/attempts/${attemptId}/sections/${sectionId}/focus`, {}, lease(leaseId)).then(r => r.data),
+  bookmark: (attemptId: string, questionId: string, on: boolean) =>
+    http.put<{ on: boolean }>(`/portal/attempts/${attemptId}/questions/${questionId}/bookmark`, { on }).then(r => r.data),
+  hint: (attemptId: string, leaseId: string, questionId: string) =>
+    http.post<{ questionId: string; hint?: string | null }>(`/portal/attempts/${attemptId}/questions/${questionId}/hint`, {}, lease(leaseId)).then(r => r.data),
+  askReview: (attemptId: string, questionId: string | null, message: string) =>
+    http.post<{ id: string; status: string }>(`/portal/attempts/${attemptId}/reviews`, { questionId, message }).then(r => r.data),
 
   labStatus: () => http.get<LabStatus>('/portal/labs/status').then(r => r.data),
   runCode: (attemptId: string, leaseId: string, questionId: string, body: { language: string; source: string; stdin?: string; samples?: boolean }) =>

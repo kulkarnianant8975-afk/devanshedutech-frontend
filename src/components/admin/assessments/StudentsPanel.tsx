@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, UserPlus } from 'lucide-react';
+import { Accessibility, KeyRound, UserPlus } from 'lucide-react';
 import { toPortalError } from '../../../portal/api';
 import { Candidate, StaffCourse, StaffStudent, staffApi } from '../../../portal/staffApi';
 import { Button, Card, Chip, Empty, ErrorNote, Spinner } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
+import { AdjustmentDialog, InstructorCourses } from './StaffExtras';
 
 /** A one-time password is shown once, here, and never again: it is stored only as a hash. */
 const PasswordNote: React.FC<{ name: string; mobile?: string; password: string; onClose: () => void }> = ({ name, mobile, password, onClose }) => (
@@ -23,7 +24,7 @@ const PasswordNote: React.FC<{ name: string; mobile?: string; password: string; 
   </div>
 );
 
-const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({ course, canManage }) => {
+const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean; courses?: StaffCourse[]; canAssignStaff?: boolean }> = ({ course, canManage, courses, canAssignStaff }) => {
   const toast = useToast();
   const [students, setStudents] = useState<StaffStudent[] | null>(null);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
@@ -31,6 +32,7 @@ const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({ 
   const [batchFor, setBatchFor] = useState<Record<string, string>>({});
   const [shown, setShown] = useState<{ name: string; mobile?: string; password: string } | null>(null);
   const [busy, setBusy] = useState('');
+  const [adjusting, setAdjusting] = useState<{ userId: string; name: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +61,7 @@ const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({ 
   return (
     <div className="space-y-6">
       {shown && <PasswordNote {...shown} onClose={() => setShown(null)} />}
+      {adjusting && <AdjustmentDialog {...adjusting} canManage={canManage} onClose={() => setAdjusting(null)} />}
 
       {canManage && (
         <section aria-labelledby="st-waiting">
@@ -97,6 +100,7 @@ const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({ 
                   <div className="flex flex-wrap items-center gap-2">
                     {here && here.status !== 'ACTIVE' && <Chip tone="red">{here.status === 'EXPIRED' ? 'Access ended' : here.status.toLowerCase()}</Chip>}
                     {here?.accessType === 'FREE' && <Chip tone="blue">Free access</Chip>}
+                    <Button tone="ghost" onClick={() => setAdjusting({ userId: s.userId, name: s.name })} title="Extra time or other approved adjustments"><Accessibility size={15} aria-hidden="true" /> Adjustments</Button>
                     {canManage && here && (
                       <>
                         <select aria-label={`Batch for ${s.name}`} value={here.batchId ?? ''} className="rounded-xl border border-gray-200 px-3 py-2 text-sm"
@@ -121,6 +125,8 @@ const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({ 
           </Card>
         )}
       </section>
+
+      {canAssignStaff && courses && <InstructorCourses courses={courses} />}
     </div>
   );
 };

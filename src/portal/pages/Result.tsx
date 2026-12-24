@@ -1,10 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, CircleDashed, CircleSlash, Clock3, XCircle } from 'lucide-react';
-void OUTCOME_LABEL;
-import { portalApi, toPortalError, ResultQuestion } from '../api';
-import { Card, Chip, ErrorNote, Spinner, formatWhen, GRADING_LABEL, TYPE_LABEL, LANGUAGE_LABEL, OUTCOME_LABEL } from '../ui';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bookmark, CheckCircle2, CircleDashed, CircleSlash, Clock3, MessageSquare, XCircle } from 'lucide-react';
+import { portalApi, toPortalError, ResultQuestion, ReviewRequest } from '../api';
+import { Button, Card, Chip, ErrorNote, Spinner, formatDuration, formatWhen, GRADING_LABEL, TYPE_LABEL, LANGUAGE_LABEL } from '../ui';
 import { isLab, LabFeedback } from '../api';
 import { CaseList } from '../lab/CodeWorkspace';
 import Leaderboard from './Leaderboard';
@@ -53,6 +52,69 @@ export const LabReport: React.FC<{ lab: LabFeedback }> = ({ lab }) => (
   </div>
 );
 
+const REVIEW_STATUS = {
+  OPEN: { label: 'Waiting for your instructor', tone: 'amber' as const },
+  ACCEPTED: { label: 'Agreed', tone: 'green' as const },
+  DECLINED: { label: 'Answered', tone: 'gray' as const },
+};
+
+/** A request the student has already made, and the instructor's reply once there is one. */
+const ReviewNote: React.FC<{ r: ReviewRequest }> = ({ r }) => (
+  <div className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xs text-gray-500">You asked for a review on {formatWhen(r.createdAt)}</p>
+      <Chip tone={REVIEW_STATUS[r.status].tone}>{REVIEW_STATUS[r.status].label}</Chip>
+    </div>
+    <p className="mt-1 whitespace-pre-wrap text-secondary">{r.message}</p>
+    {r.reply && <p className="mt-2 whitespace-pre-wrap text-gray-700"><span className="font-semibold">Instructor: </span>{r.reply}</p>}
+  </div>
+);
+
+/** Asks for one question, or the whole result, to be looked at again. */
+const ReviewAsk: React.FC<{ attemptId: string; questionId: string | null; label: string; onSent: () => void }> = ({ attemptId, questionId, label, onSent }) => {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const fieldId = `review-${questionId ?? 'all'}`;
+
+  const send = async () => {
+    setBusy(true);
+    setProblem('');
+    try {
+      await portalApi.askReview(attemptId, questionId, text);
+      setOpen(false);
+      setText('');
+      onSent();
+    } catch (err) {
+      setProblem(toPortalError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)}
+        className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg text-sm font-semibold text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+        <MessageSquare size={14} aria-hidden="true" /> {label}
+      </button>
+    );
+  }
+  return (
+    <div className="mt-3 rounded-xl border border-gray-200 p-3">
+      <label htmlFor={fieldId} className="text-sm font-medium text-secondary">What should your instructor look at?</label>
+      <textarea id={fieldId} value={text} onChange={e => setText(e.target.value)} rows={3} maxLength={2000}
+        className="mt-1 w-full rounded-xl border border-gray-200 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
+      {problem && <p className="mt-1 text-sm text-red-700" role="alert">{problem}</p>}
+      <div className="mt-2 flex justify-end gap-2">
+        <Button tone="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+        <Button onClick={send} busy={busy} disabled={text.trim().length < 10}>Send request</Button>
+      </div>
+    </div>
+  );
+};
+
 const FINALIZED: Record<string, string> = {
   STUDENT: 'Submitted by you', EXPIRY: 'Submitted automatically when time ran out',
   STAFF: 'Closed by your instructor', POLICY: 'Submitted under the test rules',
@@ -60,9 +122,24 @@ const FINALIZED: Record<string, string> = {
 
 const Result: React.FC = () => {
   const { attemptId = '' } = useParams();
+  const queryClient = useQueryClient();
   const { data: r, isLoading, error, refetch } = useQuery({ queryKey: ['portal', 'result', attemptId], queryFn: () => portalApi.result(attemptId), staleTime: 15_000 });
+  const [marked, setMarked] = useState<Record<string, boolean>>({});
   if (isLoading) return <Spinner />;
   if (error || !r) return <ErrorNote onRetry={() => refetch()}>{toPortalError(error).message}</ErrorNote>;
+
+  const reviews = r.reviews ?? [];
+  const isBookmarked = (id: string) => marked[id] ?? (r.bookmarks ?? []).includes(id);
+  const toggleBookmark = async (id: string) => {
+    const on = !isBookmarked(id);
+    setMarked(m => ({ ...m, [id]: on }));
+    try {
+      await portalApi.bookmark(attemptId, id, on);
+      queryClient.invalidateQueries({ queryKey: ['portal', 'review'] });
+    } catch {
+      setMarked(m => ({ ...m, [id]: !on }));
+    }
+  };
 
   const receipt = (
     <Card className="p-6">
@@ -143,7 +220,7 @@ const Result: React.FC = () => {
             <section key={si} aria-label={s.title ?? `Section ${si + 1}`}>
               <div className="mb-2 flex items-baseline justify-between">
                 <h2 className="text-lg font-bold text-secondary">{s.title ?? `Section ${si + 1}`}</h2>
-                <span className="text-sm text-gray-500">{s.awarded} / {s.max}</span>
+                <span className="text-sm text-gray-500">{s.seconds ? `${formatDuration(s.seconds)} spent · ` : ''}{s.awarded} / {s.max}</span>
               </div>
               <div className="space-y-3">
                 {s.questions.map((q, qi) => {
@@ -177,6 +254,16 @@ const Result: React.FC = () => {
                       )}
                       {q.explanation && <p className="mt-3 text-sm text-gray-700"><span className="font-semibold">Why: </span>{q.explanation}</p>}
                       {q.feedback && <p className="mt-2 text-sm text-gray-700"><span className="font-semibold">Instructor: </span>{q.feedback}</p>}
+                      {reviews.filter(x => x.questionId === q.id).map(x => <ReviewNote key={x.id} r={x} />)}
+                      <div className="flex flex-wrap items-center gap-x-5">
+                        <button type="button" onClick={() => toggleBookmark(q.id)} aria-pressed={isBookmarked(q.id)}
+                          className={`mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg text-sm font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${isBookmarked(q.id) ? 'text-sky-700' : 'text-gray-600'}`}>
+                          <Bookmark size={14} aria-hidden="true" /> {isBookmarked(q.id) ? 'In your review list' : 'Add to review list'}
+                        </button>
+                        {!reviews.some(x => x.questionId === q.id && x.status === 'OPEN') && q.outcome !== 'PENDING' && (
+                          <ReviewAsk attemptId={attemptId} questionId={q.id} label="Ask for this mark to be reviewed" onSent={() => refetch()} />
+                        )}
+                      </div>
                     </Card>
                   );
                 })}
@@ -184,7 +271,17 @@ const Result: React.FC = () => {
             </section>
           ))}
           {!r.solutionsShown && <p className="text-sm text-gray-500">Correct answers are shown once the test has closed for everyone.</p>}
-          <p className="text-sm text-gray-500">Think a mark is wrong? Tell your instructor the question number and your receipt number, and they will review it.</p>
+          <Card className="p-5">
+            <h2 className="font-bold text-secondary">Something else about this result?</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              Use &ldquo;Ask for this mark to be reviewed&rdquo; under a question if a mark looks wrong. For anything about the result as a whole, such as a warning during the test, write here.
+              Your instructor replies on this page, and any change to your marks is listed under &ldquo;Score changes&rdquo;.
+            </p>
+            {reviews.filter(x => !x.questionId).map(x => <ReviewNote key={x.id} r={x} />)}
+            {!reviews.some(x => !x.questionId && x.status === 'OPEN') && (
+              <ReviewAsk attemptId={attemptId} questionId={null} label="Ask about the whole result" onSent={() => refetch()} />
+            )}
+          </Card>
         </>
       )}
     </div>

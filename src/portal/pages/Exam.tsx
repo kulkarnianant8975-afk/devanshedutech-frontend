@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  ChevronLeft, ChevronRight, Cloud, CloudOff, Eraser, Flag, LayoutGrid, Loader2, Maximize, ShieldAlert, Wifi, WifiOff, X,
+  Bookmark, ChevronLeft, ChevronRight, Cloud, CloudOff, Eraser, Flag, LayoutGrid, Lightbulb, Loader2, Lock, Maximize, ShieldAlert, Wifi, WifiOff, X,
 } from 'lucide-react';
-import { LabStatus, PaperQuestion, PaperView, Receipt, ResponseValue, isLab, portalApi, toPortalError } from '../api';
+import { LabStatus, PaperQuestion, PaperView, Receipt, ResponseValue, SectionTimers, isLab, portalApi, toPortalError } from '../api';
 import CodeWorkspace from '../lab/CodeWorkspace';
 import SqlWorkspace from '../lab/SqlWorkspace';
 import DataStudio from '../lab/DataStudio';
@@ -12,7 +12,7 @@ import {
   Answers, applySaved, change, counts, forgetLease, formatClock, fromServer, hasPending, isAnswered, paletteState, pending,
   recallLease, rememberLease, remainingMs, saveState, serverOffset, visit,
 } from '../examSync';
-import { Button, Card, Chip, ErrorNote, Spinner, TYPE_LABEL, cx, formatWhen, GRADING_LABEL } from '../ui';
+import { Button, Card, Chip, ErrorNote, Spinner, TYPE_LABEL, cx, formatWhen, GRADING_LABEL, useDialogFocus } from '../ui';
 import { fullscreenSupported } from './TestDetails';
 
 type Phase = 'loading' | 'conflict' | 'running' | 'taken' | 'submitting' | 'done' | 'error';
@@ -50,16 +50,29 @@ const Exam: React.FC = () => {
   const [needFullscreen, setNeedFullscreen] = useState(false);
   const [textSize, setTextSize] = useState(16);
   const [labStatus, setLabStatus] = useState<LabStatus | null>(null);
+  const [timers, setTimersState] = useState<SectionTimers>({});
+  const [bookmarks, setBookmarks] = useState<Set<string>>(new Set());
+  const [hints, setHints] = useState<Record<string, string>>({});
 
   // The async work below must read the latest values, not the ones from the render that started
   // it. So answers and phase are written to a ref and to state together, in one place each.
   const answersRef = useRef<Answers>({});
+  const paperRef = useRef<PaperView | null>(null);
   const leaseRef = useRef<string | null>(null);
   const attemptRef = useRef<string | null>(null);
   const phaseRef = useRef<Phase>('loading');
   const flushing = useRef(false);
   const retryTimer = useRef<number | undefined>(undefined);
   const flushRef = useRef<() => Promise<boolean>>(async () => false);
+  const timersRef = useRef<SectionTimers>({});
+  const offsetRef = useRef(0);
+
+  const setTimers = useCallback((next: SectionTimers) => { timersRef.current = next; setTimersState(next); }, []);
+  /** True once a timed section has used its own time. Judged on the server's clock, like the main timer. */
+  const sectionLocked = useCallback((sectionId: string): boolean => {
+    const t = timersRef.current[sectionId];
+    return !!t && (t.locked || (!!t.closesAt && remainingMs(t.closesAt, offsetRef.current) <= 0));
+  }, []);
 
   const setPhase = useCallback((next: Phase) => { phaseRef.current = next; setPhaseState(next); }, []);
   const updateAnswers = useCallback((fn: (a: Answers) => Answers) => {
@@ -74,6 +87,11 @@ const Exam: React.FC = () => {
   const policy = paper?.test.policy ?? 'STANDARD';
   const strict = policy === 'STRICT';
   const watched = policy !== 'PRACTICE';
+  // An approved adjustment can leave copy and paste on for a student who needs assistive software.
+  const guarded = strict && !paper?.clipboardAllowed;
+  const sectionId = current?.section.id;
+
+  useEffect(() => { offsetRef.current = offset; }, [offset]);
 
   // ---------------------------------------------------------------- start, resume, finish
 
@@ -81,6 +99,7 @@ const Exam: React.FC = () => {
     attemptRef.current = view.attemptId;
     leaseRef.current = view.lease;
     if (view.lease) rememberLease(testId, view.attemptId, view.lease);
+    paperRef.current = view;
     setPaper(view);
     // Opening the test shows its first question, so that one counts as seen straight away.
     const first = view.sections.flatMap(s => s.questions)[0];
@@ -88,13 +107,15 @@ const Exam: React.FC = () => {
     setOffset(serverOffset(view.serverNow));
     setDeadline(view.deadlineAt);
     setStrikes(view.strikes);
+    setTimers(view.sectionTimers ?? {});
+    setBookmarks(new Set(view.bookmarks ?? []));
     setNeedFullscreen(view.test.policy === 'STRICT' && fullscreenSupported() && !document.fullscreenElement);
     // A paper with labs asks once what can run, so only working languages are offered.
     if (view.sections.some(s => s.questions.some(x => isLab(x.type)))) {
       portalApi.labStatus().then(setLabStatus).catch(() => setLabStatus({ available: false, languages: [], sql: false, ds: false }));
     }
     setPhase('running');
-  }, [testId, setPhase, updateAnswers]);
+  }, [testId, setPhase, updateAnswers, setTimers]);
 
   const finish = useCallback(async (known?: Receipt) => {
     window.clearTimeout(retryTimer.current);
@@ -138,6 +159,11 @@ const Exam: React.FC = () => {
 
   // Start exactly once per visit. Starting twice in the same instant would look, to the server,
   // like a second tab opening the same test.
+  const confirmRef = useDialogFocus<HTMLDivElement>(confirming && phase === 'running', () => setConfirming(false));
+  const noticeRef = useDialogFocus<HTMLDivElement>(!!notice, () => setNotice(null));
+  const paletteRef = useDialogFocus<HTMLDivElement>(paletteOpen, () => setPaletteOpen(false));
+  const fullscreenRef = useDialogFocus<HTMLDivElement>(needFullscreen && !notice && phase === 'running');
+
   const booted = useRef(false);
   useEffect(() => {
     if (booted.current) return;
@@ -175,7 +201,13 @@ const Exam: React.FC = () => {
       setDeadline(res.deadlineAt);
       const applied = applySaved(answersRef.current, res.saved);
       updateAnswers(() => applied.answers);
-      if (applied.replaced.length) setToast('An answer was updated from another tab. The newer one is shown.');
+      if (applied.replaced.length) {
+        const timedOut = applied.replaced.some(id => {
+          const s = paperRef.current?.sections.find(x => x.questions.some(q => q.id === id));
+          return !!s && sectionLocked(s.id);
+        });
+        setToast(timedOut ? 'That section\u2019s time is up. The answer saved in time is kept.' : 'An answer was updated from another tab. The newer one is shown.');
+      }
       return true;
     } catch (err) {
       handleRefusal(err);
@@ -189,9 +221,20 @@ const Exam: React.FC = () => {
       flushing.current = false;
       setInFlight(false);
     }
-  }, [handleRefusal, updateAnswers]);
+  }, [handleRefusal, updateAnswers, sectionLocked]);
 
   useEffect(() => { flushRef.current = flush; }, [flush]);
+
+  // Tell the server which section is on screen. That is what measures time per section, and
+  // what starts the clock of a section that has its own limit.
+  useEffect(() => {
+    if (phase !== 'running' || !sectionId || !attemptRef.current || !leaseRef.current) return;
+    let cancelled = false;
+    portalApi.focusSection(attemptRef.current, leaseRef.current, sectionId)
+      .then(res => { if (!cancelled) { setTimers(res.sectionTimers); setOffset(serverOffset(res.serverNow)); } })
+      .catch(err => { handleRefusal(err); });
+    return () => { cancelled = true; };
+  }, [phase, sectionId, setTimers, handleRefusal]);
 
   // Save shortly after each change, rather than on every keystroke.
   useEffect(() => {
@@ -313,7 +356,7 @@ const Exam: React.FC = () => {
     document.addEventListener('fullscreenchange', onFullscreen);
     const blocked = ['copy', 'cut', 'paste', 'contextmenu', 'dragstart', 'drop'];
     // In the capture phase, so the code editors are covered as well as ordinary text.
-    if (strict) blocked.forEach(n => document.addEventListener(n, block, true));
+    if (guarded) blocked.forEach(n => document.addEventListener(n, block, true));
 
     return () => {
       // Everything goes back to normal the moment the exam screen is left.
@@ -323,9 +366,9 @@ const Exam: React.FC = () => {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeunload', onUnload);
       document.removeEventListener('fullscreenchange', onFullscreen);
-      if (strict) blocked.forEach(n => document.removeEventListener(n, block, true));
+      if (guarded) blocked.forEach(n => document.removeEventListener(n, block, true));
     };
-  }, [phase, strict, watched, flush, sendEvent]);
+  }, [phase, strict, guarded, watched, flush, sendEvent]);
 
   useEffect(() => {
     if (!toast) return;
@@ -338,13 +381,36 @@ const Exam: React.FC = () => {
   const go = (to: number) => {
     if (to < 0 || to >= questions.length) return;
     flush();
-    updateAnswers(a => visit(a, questions[to].q.id));
+    // A section whose time is up can still be read, but nothing about it changes any more.
+    if (!sectionLocked(questions[to].section.id)) updateAnswers(a => visit(a, questions[to].q.id));
     setIndex(to);
     setPaletteOpen(false);
   };
 
   const setResponse = (q: PaperQuestion, response: ResponseValue | null) => updateAnswers(a => change(a, q.id, { response }));
   const toggleFlag = (q: PaperQuestion) => updateAnswers(a => change(a, q.id, { flagged: !(a[q.id]?.flagged) }));
+
+  const toggleBookmark = async (q: PaperQuestion) => {
+    if (!attemptRef.current) return;
+    const on = !bookmarks.has(q.id);
+    setBookmarks(prev => { const next = new Set(prev); if (on) next.add(q.id); else next.delete(q.id); return next; });
+    try {
+      await portalApi.bookmark(attemptRef.current, q.id, on);
+    } catch {
+      setBookmarks(prev => { const next = new Set(prev); if (on) next.delete(q.id); else next.add(q.id); return next; });
+      setToast('The bookmark could not be saved. Try again in a moment.');
+    }
+  };
+
+  const showHint = async (q: PaperQuestion) => {
+    if (!attemptRef.current || !leaseRef.current) return;
+    try {
+      const res = await portalApi.hint(attemptRef.current, leaseRef.current, q.id);
+      setHints(h => ({ ...h, [q.id]: res.hint ?? 'There is no hint for this question.' }));
+    } catch (err) {
+      if (!handleRefusal(err)) setToast(toPortalError(err).message);
+    }
+  };
 
   // ---------------------------------------------------------------- screens around the exam
 
@@ -415,6 +481,15 @@ const Exam: React.FC = () => {
   const urgent = left < 5 * 60 * 1000;
   const submitting = phase === 'submitting';
   const lab = isLab(q.type);
+  const timer = timers[current.section.id];
+  const sectionLeft = timer?.closesAt ? remainingMs(timer.closesAt, offset) : null;
+  const locked = !!timer && (timer.locked || (sectionLeft != null && sectionLeft <= 0));
+  const lockedNow = (id: string) => {
+    const t = timers[id];
+    return !!t && (t.locked || (!!t.closesAt && remainingMs(t.closesAt, offset) <= 0));
+  };
+  const nextOpen = questions.findIndex((x, i) => i > index && x.section.id !== current.section.id && !lockedNow(x.section.id));
+  const canHint = policy === 'PRACTICE' && (paper.hints ?? []).includes(q.id);
 
   const palette = (
     <nav aria-label="Questions">
@@ -422,8 +497,9 @@ const Exam: React.FC = () => {
         const start = paper.sections.slice(0, si).reduce((n, x) => n + x.questions.length, 0);
         return (
           <div key={s.id} className="mb-4">
-            <button type="button" onClick={() => go(start)} className="mb-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 hover:text-primary">
+            <button type="button" onClick={() => go(start)} className="mb-1 min-h-7 rounded text-left text-xs font-semibold uppercase tracking-wide text-gray-500 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
               {s.title || `Section ${si + 1}`}{s.mandatory ? ' · compulsory' : ''}
+              {s.timeLimitSeconds ? (lockedNow(s.id) ? ' · time up' : ` · ${Math.round(s.timeLimitSeconds / 60)} min of its own`) : ''}
             </button>
             <ol className="grid grid-cols-6 gap-1.5 lg:grid-cols-5">
               {s.questions.map((x, i) => {
@@ -459,7 +535,7 @@ const Exam: React.FC = () => {
   );
 
   return (
-    <div className={cx('min-h-screen bg-background', strict && 'select-none')}>
+    <div className={cx('min-h-screen bg-background', guarded && 'select-none')}>
       <p className="sr-only" role="status" aria-live="assertive">{announce}</p>
 
       <header className="sticky top-0 z-30 border-b border-gray-200 bg-white">
@@ -505,14 +581,29 @@ const Exam: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-gray-500">{current.section.title || 'Section'} · Question {index + 1} of {questions.length}</p>
               <div className="flex items-center gap-2">
+                {timer && !locked && (
+                  <span role="timer" aria-label={sectionLeft != null ? `Time left in this section ${formatClock(sectionLeft)}` : 'This section has its own time limit'}
+                    className={cx('rounded-full px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums', sectionLeft != null && sectionLeft < 60_000 ? 'bg-red-600 text-white' : 'bg-gray-900 text-white')}>
+                    Section {sectionLeft != null ? formatClock(Math.min(sectionLeft, left)) : formatClock(timer.limitSeconds * 1000)}
+                  </span>
+                )}
+                {locked && <Chip tone="red"><Lock size={12} aria-hidden="true" /> Section time up</Chip>}
                 <Chip>{TYPE_LABEL[q.type] ?? q.type}</Chip>
                 <Chip tone="green">+{q.marks}</Chip>
                 {q.negative > 0 && <Chip tone="red">−{q.negative} if wrong</Chip>}
               </div>
             </div>
 
+            {locked && (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900" role="status">
+                <p className="font-semibold">The time for this section is over.</p>
+                <p className="mt-1">What you saved in time is kept and will be marked. You can still read the questions, but not change the answers.</p>
+                {nextOpen >= 0 && <Button tone="dark" className="mt-3" onClick={() => go(nextOpen)}>Go to the next section <ChevronRight size={16} aria-hidden="true" /></Button>}
+              </div>
+            )}
+
             {lab && paper.lease && (
-              <div className="mt-4">
+              <div className="mt-4" inert={locked}>
                 {q.type === 'CODING' && <CodeWorkspace key={q.id} q={q} response={a?.response ?? null} saved={paper.answers[q.id]} onChange={r => setResponse(q, r)}
                   attemptId={paper.attemptId} lease={paper.lease} practice={policy === 'PRACTICE'} available={labStatus ? (labStatus.available ? labStatus.languages : []) : null} flushNow={flush} />}
                 {q.type === 'SQL' && <SqlWorkspace key={q.id} q={q} response={a?.response ?? null} saved={paper.answers[q.id]} onChange={r => setResponse(q, r)}
@@ -527,7 +618,13 @@ const Exam: React.FC = () => {
               <pre className="mt-3 overflow-x-auto rounded-xl bg-gray-900 p-4 text-gray-100" style={{ fontSize: textSize - 2 }} tabIndex={0}><code>{q.body.snippet}</code></pre>
             )}
 
-            <div className={lab ? 'hidden' : 'mt-5'}>
+            {hints[q.id] && (
+              <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+                <span className="font-semibold">Hint: </span>{hints[q.id]}
+              </p>
+            )}
+
+            <div className={cx(lab ? 'hidden' : 'mt-5', locked && 'opacity-60')} inert={locked}>
               {(q.type === 'SINGLE_CHOICE' || q.type === 'MULTIPLE_CHOICE') && (
                 <fieldset aria-labelledby="question-text">
                   <legend className="sr-only">{q.type === 'SINGLE_CHOICE' ? 'Choose one' : 'Choose all that apply'}</legend>
@@ -587,10 +684,15 @@ const Exam: React.FC = () => {
 
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
               <div className="flex flex-wrap gap-2">
-                <Button tone="ghost" onClick={() => toggleFlag(q)} aria-pressed={!!a?.flagged} className={a?.flagged ? 'border-violet-500 text-violet-700' : ''}>
+                <Button tone="ghost" onClick={() => toggleFlag(q)} disabled={locked} aria-pressed={!!a?.flagged} className={a?.flagged ? 'border-violet-500 text-violet-700' : ''}>
                   <Flag size={16} aria-hidden="true" /> {a?.flagged ? 'Marked for review' : 'Mark for review'}
                 </Button>
-                <Button tone="ghost" onClick={() => setResponse(q, null)} disabled={!isAnswered(a?.response)}><Eraser size={16} aria-hidden="true" /> Clear answer</Button>
+                <Button tone="ghost" onClick={() => setResponse(q, null)} disabled={locked || !isAnswered(a?.response)}><Eraser size={16} aria-hidden="true" /> Clear answer</Button>
+                <Button tone="ghost" onClick={() => toggleBookmark(q)} aria-pressed={bookmarks.has(q.id)} className={bookmarks.has(q.id) ? 'border-sky-500 text-sky-700' : ''}
+                  title="Keeps this question in your review list for after the test">
+                  <Bookmark size={16} aria-hidden="true" /> {bookmarks.has(q.id) ? 'Bookmarked' : 'Bookmark'}
+                </Button>
+                {canHint && !hints[q.id] && <Button tone="ghost" onClick={() => showHint(q)}><Lightbulb size={16} aria-hidden="true" /> Show a hint</Button>}
               </div>
               <div className="flex gap-2">
                 <Button tone="ghost" onClick={() => go(index - 1)} disabled={index === 0}><ChevronLeft size={16} aria-hidden="true" /> Previous</Button>
@@ -613,7 +715,7 @@ const Exam: React.FC = () => {
         <LayoutGrid size={16} aria-hidden="true" /> Questions {tally.answered}/{tally.total}
       </button>
       {paletteOpen && (
-        <div className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Questions">
+        <div ref={paletteRef} tabIndex={-1} className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Questions">
           <div className="absolute inset-0 bg-black/40" onClick={() => setPaletteOpen(false)} />
           <div className="absolute inset-x-0 bottom-0 mx-auto max-h-[75vh] max-w-xl overflow-y-auto rounded-t-3xl bg-white p-5">
             <div className="mb-3 flex items-center justify-between">
@@ -628,7 +730,7 @@ const Exam: React.FC = () => {
       {toast && <div role="status" className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-secondary px-5 py-2.5 text-sm text-white shadow-lg lg:bottom-6">{toast}</div>}
 
       {confirming && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="submit-title">
+        <div ref={confirmRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="submit-title">
           <Card className="w-full max-w-md p-6">
             <h2 id="submit-title" className="text-xl font-bold text-secondary">Submit the test?</h2>
             <p className="mt-1 text-sm text-gray-600">You cannot change your answers afterwards. Time left: {formatClock(left)}.</p>
@@ -659,7 +761,7 @@ const Exam: React.FC = () => {
       )}
 
       {notice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="notice-title">
+        <div ref={noticeRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="notice-title">
           <Card className="w-full max-w-md p-6">
             <ShieldAlert className="text-primary" size={28} aria-hidden="true" />
             <h2 id="notice-title" className="mt-2 text-lg font-bold text-secondary">{notice.title}</h2>
@@ -670,7 +772,7 @@ const Exam: React.FC = () => {
       )}
 
       {needFullscreen && !notice && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-secondary/95 p-6" role="alertdialog" aria-modal="true" aria-labelledby="fs-title">
+        <div ref={fullscreenRef} tabIndex={-1} className="fixed inset-0 z-40 flex items-center justify-center bg-secondary/95 p-6" role="alertdialog" aria-modal="true" aria-labelledby="fs-title">
           <div className="max-w-sm text-center text-white">
             <Maximize className="mx-auto" size={32} aria-hidden="true" />
             <h2 id="fs-title" className="mt-3 text-xl font-bold">This exam runs in fullscreen</h2>
