@@ -202,6 +202,15 @@ export interface ReviewItem {
   awarded?: number; marks?: number; outcome?: 'WRONG' | 'PARTIAL' | 'SKIPPED'; resultsOut?: boolean; createdAt?: string;
 }
 
+export interface StudentProfile {
+  name: string; email?: string | null; mobile?: string | null; alias?: string | null; memberSince?: string | null;
+  education?: string | null; city?: string | null;
+  courses: { courseId: string; name: string; duration?: string | null; level?: string | null; batch?: string | null; batchTiming?: string | null;
+    batchStarts?: string | null; access: string; accessType: string; expiresOn?: string | null; since?: string | null }[];
+  stats: { tests: number; practice: number; resultsOut: number; resultsWaiting: number; average?: number | null; best?: number | null;
+    passed: number; lastActivity?: string | null; bookmarks: number };
+}
+
 export interface Rankings {
   courseId: string; name: string; overall: Board; overallBatch?: Board | null;
   series: { id: string; title: string; course: Board; batch?: Board | null }[];
@@ -261,6 +270,7 @@ export const portalApi = {
     http.post<Receipt>(`/portal/attempts/${attemptId}/submit`, {}, lease(leaseId)).then(r => r.data),
   result: (attemptId: string) => http.get<ResultView>(`/portal/attempts/${attemptId}/result`).then(r => r.data),
 
+  profile: () => http.get<StudentProfile>('/portal/profile').then(r => r.data),
   notices: () => http.get<{ unread: number; items: PortalNotice[] }>('/portal/notices').then(r => r.data),
   noticesRead: () => http.post('/portal/notices/read').then(() => undefined),
   reviewList: () => http.get<{ bookmarks: ReviewItem[]; mistakes: ReviewItem[] }>('/portal/review').then(r => r.data),

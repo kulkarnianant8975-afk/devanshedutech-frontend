@@ -331,10 +331,30 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
   const [running, setRunning] = useState<StaffTest | null>(null);
   const [newSeries, setNewSeries] = useState({ title: '', batchId: '' });
   const [seriesBoard, setSeriesBoard] = useState<{ id: string; board: Board } | null>(null);
+  const [sample, setSample] = useState<'NONE' | 'SHOWN' | 'HIDDEN' | null>(null);
+  const [sampleBusy, setSampleBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setSeries(await staffApi.series(course.id)); setError(''); } catch (err) { setError(toPortalError(err).message); }
+    try {
+      const [list, s] = await Promise.all([staffApi.series(course.id), staffApi.sampleState(course.id).catch(() => null)]);
+      setSeries(list); setSample(s?.state ?? null); setError('');
+    } catch (err) { setError(toPortalError(err).message); }
   }, [course.id]);
+
+  const addSample = async () => {
+    setSampleBusy(true);
+    try {
+      const r = await staffApi.addSample(course.id);
+      toast.success(r.tests.length ? `Added: ${r.tests.join(', ')}.` : 'The sample tests are shown again.');
+      load();
+    } catch (err) { toast.error(toPortalError(err).message); } finally { setSampleBusy(false); }
+  };
+  const hideSample = async () => {
+    if (!window.confirm('Hide the sample tests from students? Nothing is deleted; you can show them again.')) return;
+    setSampleBusy(true);
+    try { await staffApi.hideSample(course.id); toast.success('The sample tests are hidden from students.'); load(); }
+    catch (err) { toast.error(toPortalError(err).message); } finally { setSampleBusy(false); }
+  };
   useEffect(() => { load(); }, [load]);
 
   if (editing) return <TestEditor course={course} series={editing.series} test={editing.test} onClose={() => { setEditing(null); load(); }} />;
@@ -352,6 +372,21 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
 
   return (
     <div className="space-y-6">
+      {canManage && sample && sample !== 'SHOWN' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4">
+          <div className="min-w-0">
+            <p className="font-semibold text-secondary">Want to see how it looks for a student?</p>
+            <p className="text-sm text-gray-700">Add a small set of sample tests to {course.name}: a practice set, a short quiz with one written answer to mark, and a coding lab. They never count for ranks and you can hide them again.</p>
+          </div>
+          <Button busy={sampleBusy} onClick={addSample}>{sample === 'HIDDEN' ? 'Show the sample tests again' : 'Add sample tests'}</Button>
+        </div>
+      )}
+      {canManage && sample === 'SHOWN' && (
+        <p className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
+          This course has the sample tests. Students enrolled in it can see them.
+          <button type="button" onClick={hideSample} disabled={sampleBusy} className="font-semibold text-primary underline">Hide them from students</button>
+        </p>
+      )}
       {canManage && (
         <Card className="flex flex-wrap items-end gap-3 p-4">
           <label className="flex-1 min-w-52 text-sm"><span className="mb-1 block text-gray-500">New series</span>

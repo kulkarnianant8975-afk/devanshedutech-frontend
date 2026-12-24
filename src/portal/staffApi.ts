@@ -136,6 +136,11 @@ export const staffApi = {
   accommodation: (userId: string) => get<Accommodation>(`/students/${userId}/accommodation`),
   setAccommodation: (userId: string, body: Omit<Accommodation, 'userId'>) => put<Accommodation>(`/students/${userId}/accommodation`, body),
 
+  sampleState: (courseId: string) => get<{ state: 'NONE' | 'SHOWN' | 'HIDDEN' }>(`/courses/${courseId}/sample`),
+  // Adding the sample lab checks its solutions in the code runner, which takes a few seconds.
+  addSample: (courseId: string) => http.post<{ state: string; tests: string[] }>(`/portal/admin/courses/${courseId}/sample`, {}, { timeout: 180000 }).then(r => r.data),
+  hideSample: (courseId: string) => http.delete(`/portal/admin/courses/${courseId}/sample`).then(() => undefined),
+
   staff: () => get<StaffMember[]>('/staff'),
   setScope: (userId: string, courses: { courseId: string; batchId?: string | null }[]) => put(`/staff/${userId}/scope`, { courses }),
 };

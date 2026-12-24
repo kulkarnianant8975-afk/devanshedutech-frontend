@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, KeyRound } from 'lucide-react';
+import { LogOut, UserRound } from 'lucide-react';
 import Logo from '../components/Logo';
 import { portalApi, StudentMe, toPortalError } from '../portal/api';
 import { Card, ErrorNote, Spinner } from '../portal/ui';
@@ -13,6 +13,7 @@ import Exam from '../portal/pages/Exam';
 import Result from '../portal/pages/Result';
 import Rankings from '../portal/pages/Rankings';
 import ReviewList from '../portal/pages/ReviewList';
+import Profile from '../portal/pages/Profile';
 
 /**
  * The student portal: its own shell, signed in through the site's existing session.
@@ -109,8 +110,9 @@ const Portal: React.FC = () => {
           <nav aria-label="Portal" className="flex flex-wrap items-center gap-1 text-sm font-medium">
             <Link to="/portal" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Dashboard</Link>
             <Link to="/portal/review" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Review list</Link>
-            <Link to="/portal/password" className="hidden rounded-lg px-3 py-2 text-secondary hover:text-primary sm:inline-flex sm:items-center sm:gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><KeyRound size={15} aria-hidden="true" /> Password</Link>
-            <span className="hidden px-3 text-gray-500 md:inline">{me?.name}</span>
+            <Link to="/portal/profile" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <UserRound size={15} aria-hidden="true" /> <span className="max-w-[10rem] truncate">{me?.name ? me.name.split(' ')[0] : 'Profile'}</span><span className="sr-only">, your profile</span>
+            </Link>
             <button onClick={signOut} className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
               <LogOut size={15} aria-hidden="true" /> Sign out
             </button>
@@ -129,6 +131,7 @@ const Portal: React.FC = () => {
             <Route path="test/:testId" element={<TestDetails />} />
             <Route path="result/:attemptId" element={<Result />} />
             <Route path="review" element={<ReviewList />} />
+            <Route path="profile" element={<Profile />} />
             <Route path="*" element={<ErrorNote>That page does not exist. <Link to="/portal" className="underline">Go to the dashboard</Link>.</ErrorNote>} />
           </Routes>
         )}
