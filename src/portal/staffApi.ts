@@ -19,6 +19,8 @@ export interface TestConfig {
   syllabus?: string | null; allowedTools?: string | null; integrityRules?: string | null; passPercent: number;
   rankingPolicy: 'FIRST' | 'BEST'; shuffleQuestions: boolean; shuffleOptions: boolean; strikeThreshold: number;
   autoSubmitOnStrikes: boolean; showSolutions: boolean; floorAtZero: boolean; sections: ConfigSection[];
+  /** Leaving the test this many times submits it. 0 = never. Missing on older tests, which use 5. */
+  autoSubmitAfter?: number | null;
 }
 export interface StaffTest {
   id: string; seriesId: string; courseId: string; title: string; kind: string; policy: 'PRACTICE' | 'STANDARD' | 'STRICT';
@@ -111,6 +113,7 @@ export const staffApi = {
   voidAttempt: (id: string, reason: string) => post(`/attempts/${id}/void`, { reason }),
   marking: () => get<{ attemptId: string; testId: string; test: string; student: string; submittedAt?: string; toMark: number }[]>('/marking'),
 
+  attention: () => get<AttentionRow[]>('/attention'),
   analytics: (testId: string) => get<TestAnalytics>(`/tests/${testId}/analytics`),
   notStarted: (testId: string) => get<{ userId: string; name: string; batch?: string | null }[]>(`/tests/${testId}/not-started`),
   /** The results file is fetched with the session, then handed to the browser to save. */
@@ -145,6 +148,10 @@ export const staffApi = {
   setScope: (userId: string, courses: { courseId: string; batchId?: string | null }[]) => put(`/staff/${userId}/scope`, { courses }),
 };
 
+export interface AttentionRow {
+  attemptId: string; testId: string; test: string; student: string; strikes: number; endedAutomatically: boolean; inProgress: boolean;
+  at?: string | null; score?: number | null; maxScore?: number | null; status: string;
+}
 export interface ContentPack { id: string; title: string; about: string; state: 'NONE' | 'SHOWN' | 'HIDDEN'; }
 export interface TestAnalytics {
   eligible: number; started: number; submitted: number; graded: number; completion?: number | null; average?: number | null;
@@ -185,7 +192,7 @@ export interface DatasetInput {
 
 export const emptyConfig = (): TestConfig => ({
   syllabus: '', allowedTools: '', integrityRules: '', passPercent: 40, rankingPolicy: 'FIRST', shuffleQuestions: false,
-  shuffleOptions: false, strikeThreshold: 3, autoSubmitOnStrikes: false, showSolutions: true, floorAtZero: true,
+  shuffleOptions: false, strikeThreshold: 3, autoSubmitOnStrikes: false, autoSubmitAfter: 5, showSolutions: true, floorAtZero: true,
   sections: [{ id: 's1', title: 'Section A', mandatory: true, items: [] }],
 });
 

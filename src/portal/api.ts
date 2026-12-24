@@ -122,7 +122,7 @@ export interface LabStatus { available: boolean; languages: string[]; sql: boole
 
 export interface PaperView {
   attemptId: string; status: string; lease: string | null; resumed?: boolean;
-  test: { id: string; title: string; kind: string; policy: 'PRACTICE' | 'STANDARD' | 'STRICT'; courseId: string; allowedTools?: string | null; strikeThreshold: number };
+  test: { id: string; title: string; kind: string; policy: 'PRACTICE' | 'STANDARD' | 'STRICT'; courseId: string; allowedTools?: string | null; strikeThreshold: number; autoSubmitAt?: number };
   sections: PaperSection[];
   answers: Record<string, SavedAnswer>;
   startedAt: string; deadlineAt: string; serverNow: string; strikes: number;
@@ -149,7 +149,7 @@ export interface TestDetails extends TestCard {
   sections: { title?: string | null; questions: number; marks: number; mandatory: boolean }[];
   questions: number; totalMarks: number; negativeMarking: boolean; passPercent: number;
   rankingPolicy: 'UNRANKED' | 'FIRST' | 'BEST'; releaseAt?: string | null; strikeThreshold: number;
-  autoSubmitOnStrikes: boolean; lateStartRule: string; labs?: string[];
+  autoSubmitOnStrikes: boolean; autoSubmitAt?: number; lateStartRule: string; labs?: string[];
   attempts: { id: string; number: number; status: string; submittedAt?: string | null; receiptId?: string | null }[];
   serverNow: string;
 }

@@ -22,7 +22,7 @@ interface Notice { title: string; message: string; tone: 'warn' | 'info'; }
 const FINALIZED: Record<string, string> = {
   STUDENT: 'Submitted by you.', EXPIRY: 'Time ran out, so your saved answers were submitted for you.',
   STAFF: 'Your instructor closed the test. Your saved answers were submitted.',
-  POLICY: 'The test was submitted under the rules shown before you started. Your saved answers are kept, and you can ask for a review.',
+  POLICY: 'You left the test too many times, so it was submitted automatically, as the rules said before you started. The answers you had saved are kept and will be marked. If this was a mistake, tell your instructor.',
 };
 
 const Exam: React.FC = () => {
@@ -306,9 +306,9 @@ const Exam: React.FC = () => {
     try {
       const res = await portalApi.event(attemptRef.current, leaseRef.current, type, durationMs, detail);
       setStrikes(res.strikes);
-      if (res.action === 'SUBMITTED') return finish();
+      if (res.action === 'SUBMITTED') { setNotice(null); return finish(); }
       if (res.message && (res.action === 'WARN' || res.action === 'FLAGGED')) {
-        setNotice({ tone: 'warn', title: res.action === 'FLAGGED' ? 'Your instructor will review this attempt' : 'Please stay on the test', message: res.message });
+        setNotice({ tone: 'warn', title: res.threshold - res.strikes === 1 && (paperRef.current?.test.autoSubmitAt ?? 0) > 0 ? 'Last warning' : res.action === 'FLAGGED' ? 'Your instructor will review this attempt' : 'Please stay on the test', message: res.message });
       }
     } catch (err) { handleRefusal(err); }
   }, [finish, handleRefusal]);
@@ -544,7 +544,7 @@ const Exam: React.FC = () => {
             <p className="truncate font-bold text-secondary">{paper.test.title}</p>
             <p className="text-xs text-gray-500">
               {strict ? 'Strict exam' : policy === 'PRACTICE' ? 'Practice' : 'Exam'}
-              {watched && strikes > 0 ? ` · warnings ${strikes} of ${paper.test.strikeThreshold}` : ''}
+              {watched && strikes > 0 ? ` · left the test ${strikes} of ${paper.test.autoSubmitAt || paper.test.strikeThreshold} times` : ''}
             </p>
           </div>
 

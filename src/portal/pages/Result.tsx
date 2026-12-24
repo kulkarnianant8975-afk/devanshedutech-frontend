@@ -117,7 +117,7 @@ const ReviewAsk: React.FC<{ attemptId: string; questionId: string | null; label:
 
 const FINALIZED: Record<string, string> = {
   STUDENT: 'Submitted by you', EXPIRY: 'Submitted automatically when time ran out',
-  STAFF: 'Closed by your instructor', POLICY: 'Submitted under the test rules',
+  STAFF: 'Closed by your instructor', POLICY: 'Submitted automatically after leaving the test too many times',
 };
 
 const Result: React.FC = () => {

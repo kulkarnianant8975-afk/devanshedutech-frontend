@@ -107,7 +107,11 @@ const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: Sta
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-gray-50 p-3 text-sm">
             <label className="flex items-center gap-2">Flag for review after
               <input type="number" min={1} max={20} disabled={locked} className={`${field} w-20`} value={cfg.strikeThreshold} onChange={e => setCfg({ strikeThreshold: Math.max(1, Number(e.target.value)) })} /> times leaving the page</label>
-            {form.policy === 'STRICT' && <label className="flex items-center gap-2"><input type="checkbox" disabled={locked} checked={cfg.autoSubmitOnStrikes} onChange={e => setCfg({ autoSubmitOnStrikes: e.target.checked })} className="accent-[#FF6A00]" /> Submit automatically at that point (students are told before they start)</label>}
+            <label className="flex items-center gap-2">Submit the test automatically after
+              <input type="number" min={0} max={50} disabled={locked} className={`${field} w-20`}
+                value={cfg.autoSubmitAfter ?? (cfg.autoSubmitOnStrikes ? cfg.strikeThreshold : 5)}
+                onChange={e => setCfg({ autoSubmitAfter: Math.max(0, Math.min(50, Number(e.target.value) || 0)), autoSubmitOnStrikes: false })} /> times (0 = never)</label>
+            <p className="w-full text-xs text-gray-500">Leaving means switching tab or app{form.policy === 'STRICT' ? ', leaving fullscreen,' : ''} or opening the test somewhere else. A lost connection never counts. Students are told this rule before they start, and what they had saved is still marked.</p>
           </div>
         )}
       </Card>
@@ -290,7 +294,10 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
                     <td className="py-2"><p className="font-medium text-secondary">{r.name}{r.voided ? ' (set aside)' : ''}</p><p className="text-xs text-gray-500">{r.batch || 'No batch'}{r.number > 1 ? ` · attempt ${r.number}` : ''}</p></td>
                     <td>{r.status === 'IN_PROGRESS'
                       ? <Chip tone={r.online ? 'green' : 'red'}>{r.online ? 'Online' : 'Not connected'}</Chip>
-                      : <Chip tone={r.status === 'GRADED' ? 'gray' : 'amber'}>{r.status === 'GRADED' ? 'Submitted' : r.toMark ? `${r.toMark} to mark` : 'Submitted'}</Chip>}</td>
+                      : r.finalizedBy === 'POLICY'
+                        ? <Chip tone="red">Auto-submitted: left the test {r.strikes} times</Chip>
+                        : <Chip tone={r.status === 'GRADED' ? 'gray' : 'amber'}>{r.status === 'GRADED' ? 'Submitted' : r.toMark ? `${r.toMark} to mark` : 'Submitted'}</Chip>}
+                      {r.finalizedBy === 'EXPIRY' && <span className="ml-2 text-xs text-gray-500">time ran out</span>}</td>
                     <td>{r.answered} / {r.questions}</td>
                     <td className="text-gray-500">{r.lastSaveAt ? formatWhen(r.lastSaveAt) : '–'}</td>
                     <td>{r.strikes}{r.flagged && <Chip tone="red" className="ml-2">Review</Chip>}</td>

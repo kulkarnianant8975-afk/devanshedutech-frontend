@@ -100,7 +100,7 @@ const AdminAssessments: React.FC = () => {
           {course && tab === 'questions' && <QuestionsPanel key={course.id} course={course} canManage={overview.canManage} runnable={overview.runner.available ? overview.runner.languages : []} />}
           {course && tab === 'datasets' && <DatasetsPanel key={course.id} course={course} canManage={overview.canManage} />}
           {course && tab === 'students' && <StudentsPanel key={course.id} course={course} canManage={overview.canManageStudents} courses={overview.courses} canAssignStaff={!!overview.canAssignStaff} />}
-          {tab === 'marking' && <MarkingPanel canGrade={overview.canGrade} onChanged={load} />}
+          {tab === 'marking' && <MarkingPanel canGrade={overview.canGrade} canManage={overview.canManage} onChanged={load} />}
         </>
       )}
     </div>

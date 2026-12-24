@@ -21,7 +21,7 @@ const keyOf = (q: ReviewQuestion) => {
 const EVENT_LABEL: Record<string, string> = {
   VISIBILITY_HIDDEN: 'Left the page', FULLSCREEN_EXIT: 'Left fullscreen', WINDOW_BLUR: 'Window lost focus',
   CLIPBOARD_BLOCKED: 'Copy or paste blocked', CONFLICTING_SESSION: 'Continued on another tab or device',
-  RECONNECT: 'Came back after a break', OFFLINE: 'Connection lost',
+  RECONNECT: 'Came back after a break', OFFLINE: 'Connection lost', AUTO_SUBMITTED: 'Test submitted automatically',
 };
 
 /** One question's marking row. A marker gives marks and a comment; a wrong key can be corrected for everyone. */
@@ -145,11 +145,19 @@ const AttemptReview: React.FC<{ attemptId: string; canGrade: boolean; canManage:
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Chip tone={r.status === 'GRADED' ? 'green' : 'amber'}>{running ? 'In progress' : GRADING_LABEL[r.status] ?? r.status}</Chip>
-            {r.flagged && <Chip tone="red">Flagged for review</Chip>}
+            {r.finalizedBy === 'POLICY' && <Chip tone="red">Auto-submitted</Chip>}
+            {r.flagged && r.finalizedBy !== 'POLICY' && <Chip tone="red">Flagged for review</Chip>}
             {r.voided && <Chip tone="gray">Set aside</Chip>}
             {r.score != null && !running && <span className="text-lg font-bold">{r.score} / {r.maxScore} ({r.percent}%)</span>}
           </div>
         </div>
+        {r.finalizedBy === 'POLICY' && (
+          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900" role="status">
+            <p className="font-semibold">This test was submitted automatically because the student left it {r.strikes} times.</p>
+            <p className="mt-1">It ended at {formatWhen(r.submittedAt)}. The answers saved up to then were marked as usual; nothing was removed. Each time the student left is listed below with its time.
+              {!r.voided && ' If it was a genuine accident, such as a power cut, "Set aside and allow a retake" lets the student sit the test again.'}</p>
+          </div>
+        )}
         {canManage && (
           <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
             {running && <Button tone="ghost" onClick={() => { const m = window.prompt('Extra minutes for this student:', '10'); const n = Number(m); if (!n || n <= 0) return; act(`Give ${n} extra minutes`, reason => staffApi.extend(attemptId, Math.round(n * 60), reason)); }}>Give extra time</Button>}
@@ -166,7 +174,7 @@ const AttemptReview: React.FC<{ attemptId: string; canGrade: boolean; canManage:
           <ul className="mt-2 space-y-1 text-sm">
             {r.events.map((e, i) => (
               <li key={i} className="flex flex-wrap gap-x-2">
-                <span className="text-gray-500">{formatWhen(e.at)}</span>
+                <span className="text-gray-500 tabular-nums">{new Date(e.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
                 <span className={e.category === 'INTEGRITY' ? 'font-semibold text-red-700' : 'text-gray-700'}>{e.type.split('+').map(t => EVENT_LABEL[t] ?? t).join(' + ')}</span>
                 {e.durationMs ? <span className="text-gray-500">for {Math.round(e.durationMs / 1000)}s</span> : null}
                 {e.merged > 1 && <span className="text-gray-400">({e.merged} browser events, one incident)</span>}

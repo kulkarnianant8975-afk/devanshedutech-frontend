@@ -117,8 +117,10 @@ const TestDetails: React.FC = () => {
                   {t.integrityRules && <li>{t.integrityRules}</li>}
                   <li>Stay on this page. Switching tab or app is recorded with the time.</li>
                   {strict && <li>The test runs in fullscreen, and copy, cut and paste are switched off inside it.</li>}
-                  <li>The first time you leave, you get a warning. After {t.strikeThreshold} times your instructor reviews the attempt.{' '}
-                    {t.autoSubmitOnStrikes ? `At ${t.strikeThreshold} times this test is submitted automatically with what you have saved.` : 'Nothing is submitted automatically.'}</li>
+                  <li>Each time you leave the page you get a warning. After {t.strikeThreshold} times your instructor reviews the attempt.</li>
+                  {t.autoSubmitAt
+                    ? <li><strong>If you leave {t.autoSubmitAt} times, the test is submitted automatically</strong> with the answers you have saved, and you cannot continue it.</li>
+                    : <li>Nothing is submitted automatically.</li>}
                   <li>A lost connection is not held against you: your answers are kept and sent when you are back.</li>
                   <li>You can ask for a review of any decision. No camera, microphone or screen recording is used.</li>
                 </ul>
