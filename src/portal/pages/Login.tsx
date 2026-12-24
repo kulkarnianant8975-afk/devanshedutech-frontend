@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Lock, Phone } from 'lucide-react';
 import Logo from '../../components/Logo';
 import { portalApi, toPortalError, StudentMe } from '../api';
@@ -10,8 +9,6 @@ export const safeNext = (next: string | null): string =>
   next && next.startsWith('/portal') && !next.startsWith('/portal/login') ? next : '/portal';
 
 const Login: React.FC<{ onSignedIn: (me: StudentMe) => void }> = ({ onSignedIn }) => {
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -22,9 +19,8 @@ const Login: React.FC<{ onSignedIn: (me: StudentMe) => void }> = ({ onSignedIn }
     setBusy(true);
     setError('');
     try {
-      const me = await portalApi.login(identifier.trim(), password);
-      onSignedIn(me);
-      navigate(safeNext(params.get('next')), { replace: true });
+      // The portal shell sends the student on to the page they asked for once it knows they are in.
+      onSignedIn(await portalApi.login(identifier.trim(), password));
     } catch (err) {
       setError(toPortalError(err).message);
     } finally {

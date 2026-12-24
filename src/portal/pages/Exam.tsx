@@ -128,7 +128,15 @@ const Exam: React.FC = () => {
     }
   }, [begin, finish, navigate, testId, setPhase]);
 
-  useEffect(() => { load(); return () => window.clearTimeout(retryTimer.current); }, [load]);
+  // Start exactly once per visit. Starting twice in the same instant would look, to the server,
+  // like a second tab opening the same test.
+  const booted = useRef(false);
+  useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    load();
+  }, [load]);
+  useEffect(() => () => window.clearTimeout(retryTimer.current), []);
 
   // ---------------------------------------------------------------- saving
 

@@ -4,7 +4,7 @@ import { LogOut, KeyRound } from 'lucide-react';
 import Logo from '../components/Logo';
 import { portalApi, StudentMe, toPortalError } from '../portal/api';
 import { Card, ErrorNote, Spinner } from '../portal/ui';
-import Login from '../portal/pages/Login';
+import Login, { safeNext } from '../portal/pages/Login';
 import ChangePassword from '../portal/pages/ChangePassword';
 import Dashboard from '../portal/pages/Dashboard';
 import Course from '../portal/pages/Course';
@@ -83,7 +83,8 @@ const Portal: React.FC = () => {
     if (!onLoginPage) return <Navigate to={`/portal/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
     return <Login onSignedIn={m => { setMe(m); setState('signedIn'); }} />;
   }
-  if (onLoginPage) return <Navigate to="/portal" replace />;
+  // Signed in while on the login page: go to the page that was asked for, not just the dashboard.
+  if (onLoginPage) return <Navigate to={safeNext(new URLSearchParams(location.search).get('next'))} replace />;
 
   // The exam fills the screen on its own: no navigation to wander off through.
   const inExam = /^\/portal\/test\/[^/]+\/exam/.test(location.pathname);
