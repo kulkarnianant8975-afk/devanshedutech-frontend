@@ -96,6 +96,16 @@ export interface RunResult {
 export interface GradeResult {
   recorded: boolean; submittedAt: string; submissions: number; limit: number; rule: string; graded: boolean;
   feedback?: LabFeedback | null; awarded?: number; marks?: number; message?: string;
+  /** Only in the practice area. */
+  verdict?: 'ACCEPTED' | 'PARTIAL' | 'WRONG' | 'COMPILE_ERROR'; passed?: number; total?: number; solved?: boolean; firstSolve?: boolean;
+  earned?: number; gained?: number; explanation?: string | null; unlockedStage?: { number: number; title: string } | null;
+  next?: { key: string; title: string } | null;
+}
+/** How a workspace reaches the server. An exam attempt and the practice area each supply their own. */
+export interface LabApi {
+  runCode: (body: { language: string; source: string; stdin?: string; samples?: boolean }) => Promise<RunResult>;
+  grade: (response: ResponseValue) => Promise<GradeResult>;
+  runSql: (sql: string, reset?: boolean) => Promise<SqlRunResult>;
 }
 export interface SqlRunResult {
   ok: boolean; reset?: boolean; columns?: { name: string; type: string }[]; rows?: (string | null)[][]; rowCount?: number;
@@ -211,6 +221,29 @@ export interface StudentProfile {
     passed: number; lastActivity?: string | null; bookmarks: number };
 }
 
+export interface PracticeTrackCard {
+  id: string; title: string; kind: 'CODE' | 'SQL'; about: string; problems: number; solved: number; points: number; maxPoints: number;
+  stages: number; stage: number; stageTitle: string; recommended: boolean; started: boolean; next?: { key: string; title: string } | null;
+}
+export interface PracticeBoardRow { rank: number; name: string; me: boolean; points: number; solved: number; }
+export interface PracticeHome {
+  points: number; solved: number; tracks: PracticeTrackCard[]; available: boolean;
+  leaderboard: { top: PracticeBoardRow[]; me?: PracticeBoardRow | null; students: number };
+}
+export interface PracticeProblemRow { key: string; title: string; difficulty: 'Easy' | 'Medium' | 'Hard'; points: number; status: 'NEW' | 'ATTEMPTED' | 'SOLVED'; earned: number; attempts: number; }
+export interface PracticeStage {
+  number: number; title: string; about: string; unlocked: boolean; solved: number; total: number; neededForNext: number; toUnlock: number;
+  points: number; maxPoints: number; problems: PracticeProblemRow[];
+}
+export interface PracticeTrack { id: string; title: string; kind: 'CODE' | 'SQL'; about: string; stage: number; stages: PracticeStage[]; points: number; maxPoints: number; }
+export interface PracticeProblem {
+  track: { id: string; title: string; kind: 'CODE' | 'SQL' }; key: string; title: string; difficulty: 'Easy' | 'Medium' | 'Hard'; points: number;
+  stage: number; stageTitle: string; question: PaperQuestion; status: 'NEW' | 'ATTEMPTED' | 'SOLVED'; earned: number; attempts: number;
+  draft?: { language?: string | null; source: string } | null; hasHint: boolean; explanation?: string | null;
+  previous?: { key: string; title: string } | null; next?: { key: string; title: string } | null;
+  history: { at: string; verdict: string; passed: number; total: number; language?: string | null }[];
+}
+
 export interface Rankings {
   courseId: string; name: string; overall: Board; overallBatch?: Board | null;
   series: { id: string; title: string; course: Board; batch?: Board | null }[];
@@ -282,6 +315,17 @@ export const portalApi = {
     http.post<{ questionId: string; hint?: string | null }>(`/portal/attempts/${attemptId}/questions/${questionId}/hint`, {}, lease(leaseId)).then(r => r.data),
   askReview: (attemptId: string, questionId: string | null, message: string) =>
     http.post<{ id: string; status: string }>(`/portal/attempts/${attemptId}/reviews`, { questionId, message }).then(r => r.data),
+
+  practiceHome: () => http.get<PracticeHome>('/portal/practice').then(r => r.data),
+  practiceTrack: (track: string) => http.get<PracticeTrack>(`/portal/practice/${track}`).then(r => r.data),
+  practiceProblem: (track: string, key: string) => http.get<PracticeProblem>(`/portal/practice/${track}/${key}`).then(r => r.data),
+  practiceHint: (track: string, key: string) => http.post<{ hint?: string | null }>(`/portal/practice/${track}/${key}/hint`).then(r => r.data),
+  practiceRun: (track: string, key: string, body: { source: string; stdin?: string; samples?: boolean }) =>
+    http.post<RunResult>(`/portal/practice/${track}/${key}/run`, body, { timeout: 90000 }).then(r => r.data),
+  practiceSql: (track: string, key: string, sql: string, reset = false) =>
+    http.post<SqlRunResult>(`/portal/practice/${track}/${key}/sql`, { sql, reset }, { timeout: 60000 }).then(r => r.data),
+  practiceSubmit: (track: string, key: string, source: string) =>
+    http.post<GradeResult>(`/portal/practice/${track}/${key}/submit`, { source }, { timeout: 180000 }).then(r => r.data),
 
   labStatus: () => http.get<LabStatus>('/portal/labs/status').then(r => r.data),
   runCode: (attemptId: string, leaseId: string, questionId: string, body: { language: string; source: string; stdin?: string; samples?: boolean }) =>

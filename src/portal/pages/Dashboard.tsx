@@ -39,6 +39,14 @@ const Dashboard: React.FC = () => {
 
       <Notices />
 
+      <Link to="/portal/practice" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-secondary p-5 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+        <span>
+          <span className="block text-lg font-bold">Practice coding at your own pace</span>
+          <span className="block text-sm text-gray-300">C, C++, Java, Python, JavaScript and SQL, in stages that unlock as you solve. Earn points and climb the leaderboard.</span>
+        </span>
+        <span className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold">Open practice <ArrowRight size={16} aria-hidden="true" /></span>
+      </Link>
+
       {/* The one thing to do next always comes first. */}
       {resume ? (
         <Card className="p-6 border-orange-200 bg-orange-50">

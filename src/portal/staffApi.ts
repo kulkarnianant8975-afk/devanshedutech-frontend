@@ -116,6 +116,7 @@ export const staffApi = {
   marking: () => get<{ attemptId: string; testId: string; test: string; student: string; submittedAt?: string; toMark: number }[]>('/marking'),
 
   attention: () => get<AttentionRow[]>('/attention'),
+  practice: (courseId: string) => get<PracticeRow[]>('/practice', { courseId }),
   analytics: (testId: string) => get<TestAnalytics>(`/tests/${testId}/analytics`),
   notStarted: (testId: string) => get<{ userId: string; name: string; batch?: string | null }[]>(`/tests/${testId}/not-started`),
   /** The results file is fetched with the session, then handed to the browser to save. */
@@ -158,6 +159,7 @@ export interface AddedStudent {
   userId: string; name: string; existing: boolean; batchId?: string | null; signInWith?: string | null; alsoSignInWith?: string | null;
   oneTimePassword?: string | null; mustChangePassword?: boolean;
 }
+export interface PracticeRow { userId: string; name: string; points: number; solved: number; attempted: number; tracks: Record<string, number>; lastActive?: string | null; }
 export interface ContentPack { id: string; title: string; about: string; state: 'NONE' | 'SHOWN' | 'HIDDEN'; }
 export interface TestAnalytics {
   eligible: number; started: number; submitted: number; graded: number; completion?: number | null; average?: number | null;

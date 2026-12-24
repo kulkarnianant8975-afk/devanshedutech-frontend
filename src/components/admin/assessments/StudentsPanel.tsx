@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Accessibility, KeyRound, Search, UserPlus } from 'lucide-react';
 import { toPortalError } from '../../../portal/api';
-import { Candidate, StaffCourse, StaffStudent, staffApi } from '../../../portal/staffApi';
+import { Candidate, PracticeRow, StaffCourse, StaffStudent, staffApi } from '../../../portal/staffApi';
 import { Button, Card, Chip, Empty, ErrorNote, Spinner } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
 import { AdjustmentDialog, InstructorCourses } from './StaffExtras';
@@ -36,13 +36,16 @@ const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean; courses
   const [batchFor, setBatchFor] = useState<Record<string, string>>({});
   const [shown, setShown] = useState<{ name: string; mobile?: string; password: string; oneTime?: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [practice, setPractice] = useState<Record<string, PracticeRow>>({});
   const [find, setFind] = useState('');
   const [busy, setBusy] = useState('');
   const [adjusting, setAdjusting] = useState<{ userId: string; name: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [s, c] = await Promise.all([staffApi.students(course.id), canManage ? staffApi.candidates() : Promise.resolve([])]);
+      const [s, c, pr] = await Promise.all([staffApi.students(course.id), canManage ? staffApi.candidates() : Promise.resolve([]),
+        staffApi.practice(course.id).catch(() => [] as PracticeRow[])]);
+      setPractice(Object.fromEntries(pr.map(r => [r.userId, r])));
       setStudents(s);
       setCandidates(c);
       setError('');
@@ -100,6 +103,10 @@ const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean; courses
                   <div>
                     <p className="font-semibold text-secondary">{s.name}</p>
                     <p className="text-xs text-gray-500">{s.mobile || s.email || 'No mobile or email'} · {here?.batch || 'No batch'} · {s.lastLoginAt ? 'has signed in' : 'has not signed in yet'}</p>
+                    {practice[s.userId] && practice[s.userId].attempted > 0 && (
+                      <p className="text-xs text-gray-600">Practice: <span className="font-semibold text-secondary">{practice[s.userId].points} points</span> · {practice[s.userId].solved} solved
+                        {Object.keys(practice[s.userId].tracks).length > 0 ? ` (${Object.entries(practice[s.userId].tracks).map(([t, n]) => `${t} ${n}`).join(', ')})` : ''}</p>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {here && here.status !== 'ACTIVE' && <Chip tone="red">{here.status === 'EXPIRED' ? 'Access ended' : here.status.toLowerCase()}</Chip>}

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Database, History, KeyRound, Link2, Play, RotateCcw, Send } from 'lucide-react';
-import { GradeResult, PaperQuestion, ResponseValue, SavedAnswer, SqlRunResult, SqlTable, portalApi, toPortalError } from '../api';
+import { GradeResult, LabApi, PaperQuestion, ResponseValue, SavedAnswer, SqlRunResult, SqlTable, portalApi, toPortalError } from '../api';
 import { Button, Chip, cx } from '../ui';
 import CodeEditor from './CodeEditor';
 import Split from './Split';
@@ -15,6 +15,9 @@ interface Props {
   practice: boolean;
   available: boolean | null;
   flushNow: () => void;
+  api?: LabApi;
+  arena?: boolean;
+  onGraded?: (g: GradeResult) => void;
 }
 
 /** NULL and an empty string look the same in a plain table. Here they never do. */
@@ -114,7 +117,7 @@ const SchemaExplorer: React.FC<{ tables: SqlTable[] }> = ({ tables }) => {
   );
 };
 
-const SqlWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptId, lease, practice, available, flushNow }) => {
+const SqlWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptId, lease, practice, available, flushNow, api, arena, onGraded }) => {
   const spec = q.body.sql ?? { mode: 'read' as const, tables: [] };
   const sql = response?.text ?? '';
   const historyKey = `portal-sql:${attemptId}:${q.id}`;
@@ -135,18 +138,18 @@ const SqlWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptId
     if (!sql.trim()) return;
     setBusy('run'); setProblem(''); flushNow();
     try {
-      setResult(await portalApi.runSql(attemptId, lease, q.id, sql));
+      setResult(api ? await api.runSql(sql) : await portalApi.runSql(attemptId, lease, q.id, sql));
       setHistory(h => [sql, ...h.filter(x => x !== sql)].slice(0, 30));
     } catch (err) { setProblem(toPortalError(err).message); } finally { setBusy(''); }
   };
   const reset = async () => {
     if (!window.confirm('Reset the lab? The tables go back to how they started. Your query text is kept.')) return;
     setBusy('reset'); setProblem('');
-    try { await portalApi.runSql(attemptId, lease, q.id, '', true); setResult(null); } catch (err) { setProblem(toPortalError(err).message); } finally { setBusy(''); }
+    try { if (api) await api.runSql('', true); else await portalApi.runSql(attemptId, lease, q.id, '', true); setResult(null); } catch (err) { setProblem(toPortalError(err).message); } finally { setBusy(''); }
   };
   const grade = async () => {
     setBusy('grade'); setProblem(''); flushNow();
-    try { setGraded(await portalApi.gradeQuestion(attemptId, lease, q.id, { text: sql })); } catch (err) { setProblem(toPortalError(err).message); } finally { setBusy(''); }
+    try { const g = api ? await api.grade({ text: sql }) : await portalApi.gradeQuestion(attemptId, lease, q.id, { text: sql }); setGraded(g); onGraded?.(g); } catch (err) { setProblem(toPortalError(err).message); } finally { setBusy(''); }
   };
 
   const left = (
@@ -157,11 +160,18 @@ const SqlWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptId
         {' '}Your answer is checked by its result on this data and on other data you cannot see, so any query that gives the right rows is right.
       </p>
       <SchemaExplorer tables={spec.tables ?? []} />
-      <div className="rounded-xl bg-orange-50 p-3 text-sm text-gray-800">
-        <p className="font-semibold text-secondary">What gets marked</p>
-        <p><strong>Submit</strong> marks this question only. Your most recent submission counts; if you never submit, the query saved when the test ends is marked.
-          {submissions > 0 ? ` Submitted ${submissions} time${submissions === 1 ? '' : 's'} so far.` : ''}</p>
-      </div>
+      {arena ? (
+        <div className="rounded-xl bg-orange-50 p-3 text-sm text-gray-800">
+          <p className="font-semibold text-secondary">How it is judged</p>
+          <p><strong>Submit</strong> compares your rows with the right answer on this data and on a second set you cannot see. Both must match for the points. Submit as often as you like.</p>
+        </div>
+      ) : (
+        <div className="rounded-xl bg-orange-50 p-3 text-sm text-gray-800">
+          <p className="font-semibold text-secondary">What gets marked</p>
+          <p><strong>Submit</strong> marks this question only. Your most recent submission counts; if you never submit, the query saved when the test ends is marked.
+            {submissions > 0 ? ` Submitted ${submissions} time${submissions === 1 ? '' : 's'} so far.` : ''}</p>
+        </div>
+      )}
     </div>
   );
 
@@ -198,7 +208,9 @@ const SqlWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptId
         {problem && <p className="mb-2 rounded-lg bg-red-50 p-2 text-sm text-red-800" role="alert">{problem}</p>}
         {graded && (
           <div className="mb-3 rounded-xl border border-gray-200 bg-white p-3 text-sm">
-            <p className="font-semibold text-secondary">Recorded at {new Date(graded.submittedAt).toLocaleTimeString()} · submission {graded.submissions} of {graded.limit}</p>
+            {arena
+              ? <p className="flex flex-wrap items-center gap-2 font-semibold text-secondary"><Chip tone={graded.verdict === 'ACCEPTED' ? 'green' : 'red'}>{graded.verdict === 'ACCEPTED' ? 'Solved' : 'Not yet'}</Chip> {graded.awarded} of {graded.marks} points</p>
+              : <p className="font-semibold text-secondary">Recorded at {new Date(graded.submittedAt).toLocaleTimeString()} · submission {graded.submissions} of {graded.limit}</p>}
             {!graded.graded && <p className="mt-1 text-amber-900">{graded.message}</p>}
             {graded.feedback?.fixtures?.map(f => (
               <p key={f.fixture} className="mt-1 flex flex-wrap items-center gap-2">
@@ -206,7 +218,7 @@ const SqlWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptId
                   {f.outcome === 'MATCH' ? 'Correct' : f.outcome === 'RAN' ? 'Ran without errors' : f.outcome === 'ERROR' ? 'Error' : f.outcome === 'UNDECIDED' ? 'Needs a person' : 'Not the expected result'}</Chip>
                 <span>{f.fixture}{f.reason ? `: ${f.reason}` : ''}</span></p>
             ))}
-            {practice && graded.awarded != null && <p className="mt-1 font-semibold">Marks: {graded.awarded} of {graded.marks}</p>}
+            {practice && !arena && graded.awarded != null && <p className="mt-1 font-semibold">Marks: {graded.awarded} of {graded.marks}</p>}
             {graded.feedback?.heldBack && <p className="mt-1 text-xs text-gray-500">Whether the rows are right is shown when results are released.</p>}
           </div>
         )}

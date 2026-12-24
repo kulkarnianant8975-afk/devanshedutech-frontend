@@ -14,6 +14,9 @@ import Result from '../portal/pages/Result';
 import Rankings from '../portal/pages/Rankings';
 import ReviewList from '../portal/pages/ReviewList';
 import Profile from '../portal/pages/Profile';
+import PracticeHome from '../portal/practice/PracticeHome';
+import PracticeTrack from '../portal/practice/PracticeTrack';
+import PracticeProblem from '../portal/practice/PracticeProblem';
 
 /**
  * The student portal: its own shell, signed in through the site's existing session.
@@ -109,6 +112,7 @@ const Portal: React.FC = () => {
           <Link to="/portal" aria-label="Student portal home" className="shrink-0"><Logo /></Link>
           <nav aria-label="Portal" className="flex flex-wrap items-center gap-1 text-sm font-medium">
             <Link to="/portal" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Dashboard</Link>
+            <Link to="/portal/practice" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Practice</Link>
             <Link to="/portal/review" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Review list</Link>
             <Link to="/portal/profile" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
               <UserRound size={15} aria-hidden="true" /> <span className="max-w-[10rem] truncate">{me?.name ? me.name.split(' ')[0] : 'Profile'}</span><span className="sr-only">, your profile</span>
@@ -119,7 +123,7 @@ const Portal: React.FC = () => {
           </nav>
         </div>
       </header>
-      <main id="portal-main" className="mx-auto max-w-6xl px-4 py-8">
+      <main id="portal-main" className={/^\/portal\/practice\/[^/]+\/[^/]+/.test(location.pathname) ? 'mx-auto max-w-[1700px] px-4 py-5' : 'mx-auto max-w-6xl px-4 py-8'}>
         {me?.mustChangePassword ? (
           <ChangePassword forced onDone={setMe} />
         ) : (
@@ -132,6 +136,9 @@ const Portal: React.FC = () => {
             <Route path="result/:attemptId" element={<Result />} />
             <Route path="review" element={<ReviewList />} />
             <Route path="profile" element={<Profile />} />
+            <Route path="practice" element={<PracticeHome />} />
+            <Route path="practice/:track" element={<PracticeTrack />} />
+            <Route path="practice/:track/:problem" element={<PracticeProblem />} />
             <Route path="*" element={<ErrorNote>That page does not exist. <Link to="/portal" className="underline">Go to the dashboard</Link>.</ErrorNote>} />
           </Routes>
         )}

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Play, RotateCcw, Send, XCircle } from 'lucide-react';
-import { CaseReport, GradeResult, PaperQuestion, ResponseValue, RunResult, SavedAnswer, portalApi, toPortalError } from '../api';
+import { CaseReport, GradeResult, LabApi, PaperQuestion, ResponseValue, RunResult, SavedAnswer, portalApi, toPortalError } from '../api';
 import { Button, Chip, LANGUAGE_LABEL, OUTCOME_LABEL, cx } from '../ui';
 import CodeEditor from './CodeEditor';
 import Split from './Split';
@@ -15,6 +15,10 @@ interface Props {
   practice: boolean;
   available: string[] | null;
   flushNow: () => void;
+  /** The practice area supplies its own calls and wording; an exam leaves these out. */
+  api?: LabApi;
+  arena?: boolean;
+  onGraded?: (g: GradeResult) => void;
 }
 
 export const CaseList: React.FC<{ cases: CaseReport[] }> = ({ cases }) => (
@@ -41,7 +45,7 @@ export const CaseList: React.FC<{ cases: CaseReport[] }> = ({ cases }) => (
   </ul>
 );
 
-const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptId, lease, practice, available, flushNow }) => {
+const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptId, lease, practice, available, flushNow, api, arena, onGraded }) => {
   const spec = q.body.code ?? { languages: [] };
   // Only languages that can really run on this server are offered.
   const languages = spec.languages.filter(l => !available || available.includes(l));
@@ -74,10 +78,13 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
     flushNow();
     try {
       if (kind === 'grade') {
-        setGraded(await portalApi.gradeQuestion(attemptId, lease, q.id, { text: source, language }));
+        const g = api ? await api.grade({ text: source, language }) : await portalApi.gradeQuestion(attemptId, lease, q.id, { text: source, language });
+        setGraded(g);
         setTab('graded');
+        onGraded?.(g);
       } else {
-        const r = await portalApi.runCode(attemptId, lease, q.id, { language, source, stdin, samples: kind === 'samples' });
+        const body = { language, source, stdin, samples: kind === 'samples' };
+        const r = api ? await api.runCode(body) : await portalApi.runCode(attemptId, lease, q.id, body);
         if (kind === 'samples') { setSamples(r); setTab('samples'); } else { setRun(r); setTab('output'); }
       }
     } catch (err) { setProblem(toPortalError(err).message); } finally { setBusy(''); }
@@ -85,7 +92,18 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
 
   const statement = (
     <div className="space-y-4 pr-1">
-      <h1 className="whitespace-pre-wrap text-lg font-medium text-secondary" id="question-text">{q.body.prompt}</h1>
+      {arena ? (() => {
+        // A practice statement has three parts: what to do, what comes in, what to print.
+        const [task, rest = ''] = q.body.prompt.split('\n\nInput\n');
+        const [input, output = ''] = rest.split('\n\nOutput\n');
+        return (
+          <div id="question-text" className="space-y-3">
+            <p className="whitespace-pre-wrap text-base text-secondary">{task}</p>
+            {input && <div><h2 className="text-sm font-semibold text-secondary">Input</h2><p className="whitespace-pre-wrap text-sm text-gray-700">{input}</p></div>}
+            {output && <div><h2 className="text-sm font-semibold text-secondary">Output</h2><p className="whitespace-pre-wrap text-sm text-gray-700">{output}</p></div>}
+          </div>
+        );
+      })() : <h1 className="whitespace-pre-wrap text-lg font-medium text-secondary" id="question-text">{q.body.prompt}</h1>}
       {spec.constraints && <div><h2 className="text-sm font-semibold text-secondary">Constraints</h2><p className="whitespace-pre-wrap text-sm text-gray-700">{spec.constraints}</p></div>}
       <p className="text-sm text-gray-600">Time limit {((spec.timeLimitMs ?? 2000) / 1000).toFixed(1)} s per test · memory {spec.memoryMb ?? 256} MB. Read from standard input, print to standard output.</p>
       {(spec.samples ?? []).map((s, i) => (
@@ -98,16 +116,23 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
           {s.explanation && <p className="mt-2 text-sm text-gray-600">{s.explanation}</p>}
         </div>
       ))}
-      <div className="rounded-xl bg-orange-50 p-3 text-sm text-gray-800">
-        <p className="font-semibold text-secondary">What gets marked</p>
-        <p><strong>Submit for grading</strong> marks this question only and the test carries on. Your most recent submission is the one that counts.
-          If you never press it, the code saved when the test ends is marked. {submissions > 0 ? `Submitted ${submissions} time${submissions === 1 ? '' : 's'} so far.` : ''}</p>
-      </div>
+      {arena ? (
+        <div className="rounded-xl bg-orange-50 p-3 text-sm text-gray-800">
+          <p className="font-semibold text-secondary">How it is judged</p>
+          <p><strong>Submit</strong> runs your code on every test, including hidden ones that check unusual inputs and speed. You earn points for the share of tests you pass, and the problem is solved when you pass them all. Submit as often as you like: your best result counts.</p>
+        </div>
+      ) : (
+        <div className="rounded-xl bg-orange-50 p-3 text-sm text-gray-800">
+          <p className="font-semibold text-secondary">What gets marked</p>
+          <p><strong>Submit for grading</strong> marks this question only and the test carries on. Your most recent submission is the one that counts.
+            If you never press it, the code saved when the test ends is marked. {submissions > 0 ? `Submitted ${submissions} time${submissions === 1 ? '' : 's'} so far.` : ''}</p>
+        </div>
+      )}
     </div>
   );
 
   const tabs: { id: typeof tab; label: string }[] = [
-    { id: 'input', label: 'Your input' }, { id: 'output', label: 'Output' }, { id: 'samples', label: 'Sample tests' }, { id: 'graded', label: 'Grading' },
+    { id: 'input', label: 'Your input' }, { id: 'output', label: 'Output' }, { id: 'samples', label: 'Sample tests' }, { id: 'graded', label: arena ? 'Result' : 'Grading' },
   ];
 
   const workbench = (
@@ -139,7 +164,7 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
       <div className="flex flex-wrap items-center gap-2 border-t border-gray-200 px-3 py-2">
         <Button tone="ghost" className="min-h-9 px-3" busy={busy === 'run'} disabled={!!busy} onClick={() => call('run')}><Play size={14} aria-hidden="true" /> Run</Button>
         <Button tone="ghost" className="min-h-9 px-3" busy={busy === 'samples'} disabled={!!busy} onClick={() => call('samples')}>Run samples</Button>
-        <Button tone="dark" className="ml-auto min-h-9 px-3" busy={busy === 'grade'} disabled={!!busy || !source.trim()} onClick={() => call('grade')}><Send size={14} aria-hidden="true" /> Submit for grading</Button>
+        <Button tone="dark" className="ml-auto min-h-9 px-3" busy={busy === 'grade'} disabled={!!busy || !source.trim()} onClick={() => call('grade')}><Send size={14} aria-hidden="true" /> {arena ? 'Submit' : 'Submit for grading'}</Button>
       </div>
       <div className="border-t border-gray-200">
         <div role="tablist" aria-label="Results" className="flex gap-1 px-2 pt-1">
@@ -168,13 +193,23 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
               <p className="text-xs text-gray-500">Passing the samples does not mean every test passes. The private tests also check edge cases and speed.</p>
             </div>
           ))}
-          {tab === 'graded' && (!graded ? <p className="text-gray-500">Nothing submitted for grading yet{submissions ? ' in this session' : ''}.</p> : (
+          {tab === 'graded' && (!graded ? <p className="text-gray-500">{arena ? 'Press Submit to have your code judged on every test.' : `Nothing submitted for grading yet${submissions ? ' in this session' : ''}.`}</p> : (
             <div className="space-y-2">
-              <p className="font-semibold text-secondary">Recorded at {new Date(graded.submittedAt).toLocaleTimeString()} · submission {graded.submissions} of {graded.limit}</p>
-              <p className="text-xs text-gray-600">{graded.rule}</p>
+              {arena ? (
+                <p className="flex flex-wrap items-center gap-2 font-semibold text-secondary">
+                  <Chip tone={graded.verdict === 'ACCEPTED' ? 'green' : graded.verdict === 'PARTIAL' ? 'amber' : 'red'}>
+                    {graded.verdict === 'ACCEPTED' ? 'Solved' : graded.verdict === 'PARTIAL' ? 'Partly right' : graded.verdict === 'COMPILE_ERROR' ? 'Did not compile' : 'Not yet'}</Chip>
+                  {graded.passed} of {graded.total} tests passed · {graded.awarded} of {graded.marks} points
+                </p>
+              ) : (
+                <>
+                  <p className="font-semibold text-secondary">Recorded at {new Date(graded.submittedAt).toLocaleTimeString()} · submission {graded.submissions} of {graded.limit}</p>
+                  <p className="text-xs text-gray-600">{graded.rule}</p>
+                </>
+              )}
               {!graded.graded && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">{graded.message}</p>}
               {graded.feedback?.compileError && <pre className="whitespace-pre-wrap rounded-lg bg-red-50 p-2 font-mono text-xs text-red-800">{graded.feedback.compileError}</pre>}
-              {practice && graded.awarded != null && <p className="font-semibold">Marks: {graded.awarded} of {graded.marks}</p>}
+              {practice && !arena && graded.awarded != null && <p className="font-semibold">Marks: {graded.awarded} of {graded.marks}</p>}
               {graded.feedback?.groups && <ul className="text-sm">{graded.feedback.groups.map(g => <li key={g.group}>{g.group}: {g.passed} of {g.total} passed</li>)}</ul>}
               {graded.feedback?.cases && <CaseList cases={graded.feedback.cases} />}
               {graded.feedback?.heldBack && <p className="text-xs text-gray-500">The private tests ran too. Their result is shown when results are released.</p>}
