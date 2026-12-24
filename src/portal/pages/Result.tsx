@@ -2,8 +2,11 @@ import React from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, CircleDashed, CircleSlash, Clock3, XCircle } from 'lucide-react';
+void OUTCOME_LABEL;
 import { portalApi, toPortalError, ResultQuestion } from '../api';
-import { Card, Chip, ErrorNote, Spinner, formatWhen, GRADING_LABEL, TYPE_LABEL } from '../ui';
+import { Card, Chip, ErrorNote, Spinner, formatWhen, GRADING_LABEL, TYPE_LABEL, LANGUAGE_LABEL, OUTCOME_LABEL } from '../ui';
+import { isLab, LabFeedback } from '../api';
+import { CaseList } from '../lab/CodeWorkspace';
 import Leaderboard from './Leaderboard';
 
 const OUTCOME = {
@@ -31,6 +34,24 @@ const rightAnswer = (q: ResultQuestion): string => {
   if (c.value != null) return `${c.value}${c.tolerance ? ` (±${c.tolerance})` : ''}`;
   return (c.accepted ?? []).join('  or  ');
 };
+
+/** What the runner found for a code, SQL or notebook answer, as much as the student may now see. */
+export const LabReport: React.FC<{ lab: LabFeedback }> = ({ lab }) => (
+  <div className="mt-3 space-y-2 text-sm">
+    {lab.kind === 'UNAVAILABLE' && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">{lab.message}</p>}
+    {lab.compileError && <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-red-50 p-2 font-mono text-xs text-red-800">{lab.compileError}</pre>}
+    {lab.kind === 'CODE' && lab.total != null && <p className="font-semibold text-secondary">{lab.passed} of {lab.total} tests passed{lab.language ? ` · ${LANGUAGE_LABEL[lab.language] ?? lab.language}` : ''}</p>}
+    {lab.groups && <ul className="flex flex-wrap gap-2">{lab.groups.map(g => <li key={g.group}><Chip tone={g.passed === g.total ? 'green' : g.passed ? 'amber' : 'red'}>{g.group}: {g.passed}/{g.total}</Chip></li>)}</ul>}
+    {lab.cases && <CaseList cases={lab.cases.filter(c => c.visible || c.outcome !== 'PASSED')} />}
+    {lab.fixtures?.map(f => (
+      <p key={f.fixture} className="flex flex-wrap items-center gap-2">
+        <Chip tone={f.outcome === 'MATCH' ? 'green' : f.outcome === 'UNDECIDED' ? 'amber' : 'red'}>{f.outcome === 'MATCH' ? 'Correct' : f.outcome === 'ERROR' ? 'Error' : f.outcome === 'UNDECIDED' ? 'Marked by hand' : 'Not the expected result'}</Chip>
+        <span>{f.fixture}{f.reason ? `: ${f.reason}` : ''}</span></p>
+    ))}
+    {lab.kind === 'DS' && lab.metric && <p className="font-semibold text-secondary">{lab.metric}: {lab.score ?? '–'}{lab.rows != null ? ` on ${lab.rows} hidden rows` : ''}</p>}
+    {lab.problems?.map((p, i) => <p key={i} className="rounded-lg bg-amber-50 p-2 text-amber-900">{p}</p>)}
+  </div>
+);
 
 const FINALIZED: Record<string, string> = {
   STUDENT: 'Submitted by you', EXPIRY: 'Submitted automatically when time ran out',
@@ -138,10 +159,22 @@ const Result: React.FC = () => {
                       </div>
                       <p className="mt-2 whitespace-pre-wrap text-secondary">{q.body.prompt}</p>
                       {q.body.snippet && <pre className="mt-2 overflow-x-auto rounded-xl bg-gray-900 p-3 text-sm text-gray-100"><code>{q.body.snippet}</code></pre>}
+                      {isLab(q.type) ? (
+                        <div className="mt-3">
+                          <p className="text-xs text-gray-500">The answer that was marked{q.response?.language ? ` (${LANGUAGE_LABEL[q.response.language] ?? q.response.language})` : ''}</p>
+                          <pre className="mt-1 max-h-72 overflow-auto rounded-xl bg-gray-900 p-3 font-mono text-xs text-gray-100">{q.response?.text || (q.response?.cells ?? []).join('\n\n# ---\n\n') || '— nothing submitted —'}</pre>
+                          {q.lab && <LabReport lab={q.lab} />}
+                          {q.reference && Object.entries(q.reference).map(([lang, code]) => (
+                            <details key={lang} className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm"><summary className="cursor-pointer font-semibold text-emerald-800">A reference solution ({LANGUAGE_LABEL[lang] ?? lang.toUpperCase()})</summary>
+                              <pre className="mt-2 overflow-auto whitespace-pre-wrap font-mono text-xs text-secondary">{code}</pre></details>
+                          ))}
+                        </div>
+                      ) : (
                       <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                         <div className="rounded-xl bg-gray-50 p-3"><dt className="text-xs text-gray-500">Your answer</dt><dd className="whitespace-pre-wrap font-medium text-secondary">{yourAnswer(q) || '—'}</dd></div>
                         {q.correct && <div className="rounded-xl bg-emerald-50 p-3"><dt className="text-xs text-emerald-700">Correct answer</dt><dd className="whitespace-pre-wrap font-medium text-secondary">{rightAnswer(q) || '—'}</dd></div>}
                       </dl>
+                      )}
                       {q.explanation && <p className="mt-3 text-sm text-gray-700"><span className="font-semibold">Why: </span>{q.explanation}</p>}
                       {q.feedback && <p className="mt-2 text-sm text-gray-700"><span className="font-semibold">Instructor: </span>{q.feedback}</p>}
                     </Card>

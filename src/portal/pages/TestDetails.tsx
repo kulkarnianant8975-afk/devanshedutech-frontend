@@ -41,8 +41,13 @@ const runChecks = async (t: Details): Promise<Check[]> => {
     const fs = fullscreenSupported();
     checks.push({ label: 'Fullscreen', ok: fs, note: fs ? undefined : 'This browser cannot go fullscreen. Use Chrome or Edge on a laptop, or tell your instructor before you start.' });
   }
-  const small = window.innerWidth < 360;
-  checks.push({ label: 'Screen size', ok: !small, note: small ? 'This screen is very narrow. A larger phone or a laptop will be easier.' : undefined });
+  const hasLabs = (t.labs ?? []).length > 0;
+  const small = window.innerWidth < (hasLabs ? 1000 : 360);
+  checks.push({
+    label: 'Screen size', ok: !small,
+    note: !small ? undefined : hasLabs ? 'This test has coding or SQL labs, which need a laptop or desktop screen. On a phone the editor and the question will not fit side by side.'
+      : 'This screen is very narrow. A larger phone or a laptop will be easier.',
+  });
   return checks;
 };
 
@@ -130,6 +135,12 @@ const TestDetails: React.FC = () => {
                 <p className="mt-1 text-sm text-gray-600">
                   {resuming ? 'The timer has kept running. Your saved answers are waiting.' : `The timer starts when you press Start and runs for ${formatDuration(t.durationSeconds)}.`}
                 </p>
+                {(t.labs ?? []).length > 0 && (
+                  <p className={`mt-3 rounded-xl p-3 text-sm ${window.innerWidth < 1000 ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-700'}`} role={window.innerWidth < 1000 ? 'alert' : undefined}>
+                    This test has {t.labs!.map(l => l === 'CODING' ? 'a coding console' : l === 'SQL' ? 'an SQL lab' : 'a data science studio').join(' and ')}.
+                    {window.innerWidth < 1000 ? ' Your screen is small for it: switch to a laptop or desktop before you start, because the timer will not wait.' : ' Use a laptop or desktop.'}
+                  </p>
+                )}
                 {!practice && !resuming && (
                   <label className="mt-4 flex items-start gap-2 text-sm text-secondary">
                     <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-1 h-4 w-4 accent-[#FF6A00]" />

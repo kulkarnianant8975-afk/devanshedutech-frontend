@@ -18,19 +18,50 @@ export const portalEnabledAtBuild = import.meta.env.VITE_PORTAL_ENABLED === 'tru
 // ---------------------------------------------------------------- shapes
 
 export interface Option { id: string; text: string; }
+export interface CodeSample { input?: string | null; output?: string | null; explanation?: string | null; }
+export interface CodeSpec {
+  languages: string[]; starter?: Record<string, string> | null; samples?: CodeSample[] | null; constraints?: string | null;
+  timeLimitMs?: number | null; memoryMb?: number | null;
+}
+export interface SqlTable {
+  name: string; rowCount?: number | null;
+  columns: { name: string; type: string; nullable?: boolean | null; primaryKey?: boolean | null }[];
+  foreignKeys: { column: string; refTable: string; refColumn: string }[];
+  sampleColumns: string[]; sampleRows: (string | null)[][];
+}
+export interface SqlSpec { mode: 'read' | 'write'; tables?: SqlTable[] | null; }
+export interface DsSpec {
+  datasetId: string; target?: string | null; idColumn?: string | null; task?: string | null; metric?: string | null;
+  higherIsBetter?: boolean | null; guided?: boolean | null; starterCells?: string[] | null; maxGraded?: number | null;
+}
 export interface QuestionBody {
   prompt: string; options?: Option[] | null; snippet?: string | null; snippetLanguage?: string | null;
-  unit?: string | null; passage?: string | null;
+  unit?: string | null; passage?: string | null; code?: CodeSpec | null; sql?: SqlSpec | null; ds?: DsSpec | null;
 }
+export interface CodeTest { id: string; input: string; expected: string; weight: number; visible: boolean; group?: string | null; }
+export interface CodeKey { tests: CodeTest[]; compare: 'EXACT' | 'TOKENS' | 'NUMERIC'; tolerance?: number | null; reference: Record<string, string>; maxSubmissions?: number | null; }
+export interface SqlFixture { id: string; name: string; setup: string; }
+export interface SqlKey { fixtures: SqlFixture[]; reference: string; orderMatters: boolean; checkColumnNames: boolean; numericScale?: number | null; check?: string | null; }
+export interface DsKey { zeroAt?: number | null; fullAt?: number | null; rerun?: boolean | null; }
 export interface AnswerKey {
   correct?: string[] | null; value?: number | null; tolerance?: number | null; accepted?: string[] | null;
   caseSensitive?: boolean | null; explanation?: string | null; hint?: string | null; rubric?: string | null;
+  code?: CodeKey | null; sql?: SqlKey | null; ds?: DsKey | null;
 }
-export interface ResponseValue { selected?: string[] | null; value?: string | null; text?: string | null; }
+export interface ResponseValue {
+  selected?: string[] | null; value?: string | null; text?: string | null;
+  /** For code: the language of `text`, and the other languages' drafts. */
+  language?: string | null; drafts?: Record<string, string> | null;
+  /** For a notebook: its cells, in order. */
+  cells?: string[] | null;
+}
 
 export type QuestionType =
   | 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'NUMERIC' | 'SHORT_ANSWER'
-  | 'OUTPUT_PREDICTION' | 'DEBUGGING' | 'CASE_STUDY' | 'MANUAL';
+  | 'OUTPUT_PREDICTION' | 'DEBUGGING' | 'CASE_STUDY' | 'MANUAL' | 'CODING' | 'SQL' | 'DATA_SCIENCE';
+
+export const LAB_TYPES: QuestionType[] = ['CODING', 'SQL', 'DATA_SCIENCE'];
+export const isLab = (type: string) => (LAB_TYPES as string[]).includes(type);
 
 export interface PaperQuestion {
   id: string; version: number; type: QuestionType; title?: string | null; topic?: string | null;
@@ -38,7 +69,37 @@ export interface PaperQuestion {
 }
 export interface PaperSection { id: string; title?: string | null; mandatory: boolean; questions: PaperQuestion[]; }
 
-export interface SavedAnswer { revision: number; response?: ResponseValue | null; flagged: boolean; visited: boolean; savedAt?: string | null; }
+export interface SavedAnswer {
+  revision: number; response?: ResponseValue | null; flagged: boolean; visited: boolean; savedAt?: string | null;
+  submittedAt?: string | null; submissions?: number;
+}
+
+/** One test case as a student may see it: private cases carry no input or output. */
+export interface CaseReport {
+  id: string; group: string; visible: boolean; outcome: 'PASSED' | 'WRONG' | 'RUNTIME_ERROR' | 'TIMEOUT' | 'MEMORY' | 'OUTPUT_LIMIT' | 'NOT_RUN';
+  weight: number; input?: string | null; expected?: string | null; actual?: string | null; stderr?: string | null; timeMs?: number | null;
+}
+export interface LabFeedback {
+  kind: 'CODE' | 'SQL' | 'DS' | 'UNAVAILABLE'; heldBack?: boolean; message?: string;
+  status?: string; compileError?: string | null; language?: string; passed?: number; total?: number;
+  groups?: { group: string; passed: number; total: number }[]; cases?: CaseReport[]; memoryKb?: number | null;
+  fixtures?: { fixture: string; sample: boolean; outcome: string; reason?: string | null }[];
+  metric?: string; score?: number | null; problems?: string[]; rows?: number;
+}
+export interface RunResult {
+  mode: 'custom' | 'samples'; status: string; compileError?: string | null; stdout?: string | null; stderr?: string | null;
+  exitCode?: number | null; timeMs?: number | null; memoryKb?: number | null; passed?: number; total?: number; cases?: CaseReport[];
+}
+export interface GradeResult {
+  recorded: boolean; submittedAt: string; submissions: number; limit: number; rule: string; graded: boolean;
+  feedback?: LabFeedback | null; awarded?: number; marks?: number; message?: string;
+}
+export interface SqlRunResult {
+  ok: boolean; reset?: boolean; columns?: { name: string; type: string }[]; rows?: (string | null)[][]; rowCount?: number;
+  truncated?: boolean; command?: string | null; timeMs?: number; mode?: string;
+  error?: { message: string; detail?: string | null; hint?: string | null; line?: number | null; column?: number | null };
+}
+export interface LabStatus { available: boolean; languages: string[]; sql: boolean; ds: boolean; }
 
 export interface PaperView {
   attemptId: string; status: string; lease: string | null; resumed?: boolean;
@@ -68,7 +129,7 @@ export interface TestDetails extends TestCard {
   sections: { title?: string | null; questions: number; marks: number; mandatory: boolean }[];
   questions: number; totalMarks: number; negativeMarking: boolean; passPercent: number;
   rankingPolicy: 'UNRANKED' | 'FIRST' | 'BEST'; releaseAt?: string | null; strikeThreshold: number;
-  autoSubmitOnStrikes: boolean; lateStartRule: string;
+  autoSubmitOnStrikes: boolean; lateStartRule: string; labs?: string[];
   attempts: { id: string; number: number; status: string; submittedAt?: string | null; receiptId?: string | null }[];
   serverNow: string;
 }
@@ -97,7 +158,7 @@ export interface Board { scope: string; released: boolean; provisional: boolean;
 export interface ResultQuestion {
   id: string; type: QuestionType; title?: string | null; topic: string; body: QuestionBody; marks: number; negative: number;
   awarded: number | null; grading: string; outcome: 'CORRECT' | 'PARTIAL' | 'WRONG' | 'SKIPPED' | 'PENDING';
-  response?: ResponseValue | null; feedback?: string | null;
+  response?: ResponseValue | null; feedback?: string | null; lab?: LabFeedback | null; reference?: Record<string, string> | null;
   correct?: { correct?: string[] | null; value?: number | null; tolerance?: number | null; accepted?: string[] | null } | null;
   explanation?: string | null;
 }
@@ -168,6 +229,14 @@ export const portalApi = {
   submit: (attemptId: string, leaseId: string) =>
     http.post<Receipt>(`/portal/attempts/${attemptId}/submit`, {}, lease(leaseId)).then(r => r.data),
   result: (attemptId: string) => http.get<ResultView>(`/portal/attempts/${attemptId}/result`).then(r => r.data),
+
+  labStatus: () => http.get<LabStatus>('/portal/labs/status').then(r => r.data),
+  runCode: (attemptId: string, leaseId: string, questionId: string, body: { language: string; source: string; stdin?: string; samples?: boolean }) =>
+    http.post<RunResult>(`/portal/attempts/${attemptId}/questions/${questionId}/run`, body, { ...lease(leaseId), timeout: 90000 }).then(r => r.data),
+  gradeQuestion: (attemptId: string, leaseId: string, questionId: string, response: ResponseValue) =>
+    http.post<GradeResult>(`/portal/attempts/${attemptId}/questions/${questionId}/grade`, response, { ...lease(leaseId), timeout: 180000 }).then(r => r.data),
+  runSql: (attemptId: string, leaseId: string, questionId: string, sql: string, reset = false) =>
+    http.post<SqlRunResult>(`/portal/attempts/${attemptId}/questions/${questionId}/sql`, { sql, reset }, { ...lease(leaseId), timeout: 60000 }).then(r => r.data),
 };
 
 export { http as portalHttp };

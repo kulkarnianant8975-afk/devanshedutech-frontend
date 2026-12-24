@@ -4,6 +4,7 @@ import { AnswerKey, toPortalError } from '../../../portal/api';
 import { AttemptReview as Review, ReviewQuestion, staffApi } from '../../../portal/staffApi';
 import { Button, Card, Chip, ErrorNote, Spinner, TYPE_LABEL, formatWhen, GRADING_LABEL } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
+import { LabReport } from '../../../portal/pages/Result';
 
 const field = 'rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
@@ -37,6 +38,7 @@ const MarkRow: React.FC<{ q: ReviewQuestion; n: number; attemptId: string; testI
   const pending = q.grading === 'NEEDS_REVIEW';
   const choice = q.type === 'SINGLE_CHOICE' || q.type === 'MULTIPLE_CHOICE';
   const auto = choice || q.type === 'NUMERIC' || q.type === 'SHORT_ANSWER' || q.type === 'OUTPUT_PREDICTION';
+  const unavailable = q.lab?.kind === 'UNAVAILABLE';
 
   const save = async () => {
     setBusy(true);
@@ -71,7 +73,14 @@ const MarkRow: React.FC<{ q: ReviewQuestion; n: number; attemptId: string; testI
       </div>
       <p className="mt-2 whitespace-pre-wrap text-secondary">{q.body.prompt}</p>
       {q.body.snippet && <pre className="mt-2 overflow-x-auto rounded-xl bg-gray-900 p-3 text-sm text-gray-100"><code>{q.body.snippet}</code></pre>}
-      <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+      {(q.type === 'CODING' || q.type === 'SQL' || q.type === 'DATA_SCIENCE') && (
+        <div className="mt-3">
+          <p className="text-xs text-gray-500">The answer that was marked{q.response?.language ? ` (${q.response.language})` : ''}</p>
+          <pre className="mt-1 max-h-72 overflow-auto rounded-xl bg-gray-900 p-3 font-mono text-xs text-gray-100">{q.response?.text || (q.response?.cells ?? []).join('\n\n# ---\n\n') || '— nothing submitted —'}</pre>
+          {q.lab && <LabReport lab={q.lab} />}
+        </div>
+      )}
+      <dl className={`mt-3 grid gap-2 text-sm sm:grid-cols-2 ${q.type === 'CODING' || q.type === 'SQL' || q.type === 'DATA_SCIENCE' ? 'hidden' : ''}`}>
         <div className="rounded-xl bg-gray-50 p-3"><dt className="text-xs text-gray-500">Student&apos;s answer</dt><dd className="whitespace-pre-wrap font-medium">{answerOf(q) || '— not answered —'}</dd></div>
         <div className="rounded-xl bg-emerald-50 p-3"><dt className="text-xs text-emerald-700">{auto ? 'Answer key' : 'Marking guide'}</dt>
           <dd className="whitespace-pre-wrap font-medium">{auto ? (keyOf(q) || '—') : (q.key?.rubric || q.key?.explanation || '—')}</dd></div>
@@ -84,6 +93,7 @@ const MarkRow: React.FC<{ q: ReviewQuestion; n: number; attemptId: string; testI
             <input value={feedback} onChange={e => setFeedback(e.target.value)} className={`${field} w-full`} /></label>
           <Button busy={busy} disabled={marks === '' || isNaN(Number(marks))} onClick={save}>{pending ? 'Save marks' : 'Change marks'}</Button>
           {auto && <Button tone="ghost" onClick={() => setFixing(f => !f)}>The key is wrong</Button>}
+          {unavailable && <Button tone="ghost" onClick={async () => { try { const r = await staffApi.regradeLabs(attemptId); toast.success(r.requeued ? 'Sent to be graded again.' : 'Nothing to send.'); onDone(); } catch (err) { toast.error(toPortalError(err).message); } }}>Grade automatically again</Button>}
         </div>
       )}
       {fixing && (

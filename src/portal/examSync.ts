@@ -31,7 +31,7 @@ export const fromServer = (saved: Record<string, SavedAnswer>): Answers => {
 const blank = (): LocalAnswer => ({ revision: 0, response: null, flagged: false, visited: false, confirmed: 0 });
 
 export const isAnswered = (r: ResponseValue | null | undefined): boolean =>
-  !!r && ((r.selected?.length ?? 0) > 0 || !!r.value?.trim() || !!r.text?.trim());
+  !!r && ((r.selected?.length ?? 0) > 0 || !!r.value?.trim() || !!r.text?.trim() || (r.cells ?? []).some(c => !!c.trim()));
 
 /** A change by the student. Always a new revision, so it can never be mistaken for an old one. */
 export const change = (answers: Answers, questionId: string, patch: Partial<Pick<LocalAnswer, 'response' | 'flagged'>>): Answers => {

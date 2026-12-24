@@ -70,6 +70,17 @@ const AdminAssessments: React.FC = () => {
           'After it closes: mark any written answers, then Release results. Ranks appear for students at that moment.',
         ]} />
 
+      {/* Labs depend on a separate service. When it is away, say so here rather than at publish time. */}
+      {!overview.runner.available && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+          <p className="font-semibold">Coding, SQL and data science labs are {overview.runner.configured ? 'paused' : 'switched off'}</p>
+          <p className="mt-1">{overview.runner.problems.join(' ')} Theory tests are not affected.</p>
+        </div>
+      )}
+      {overview.runner.available && (overview.runner.queue.queued > 0 || overview.runner.queue.failed > 0) && (
+        <p className="text-sm text-gray-600" role="status">Grading queue: {overview.runner.queue.queued} waiting, {overview.runner.queue.running} running{overview.runner.queue.failed ? `, ${overview.runner.queue.failed} could not be graded automatically (they are in Marking)` : ''}.</p>
+      )}
+
       {overview.courses.length === 0 ? (
         <ErrorNote>No course is assigned to you yet. An admin assigns instructors to courses.</ErrorNote>
       ) : (
@@ -84,7 +95,7 @@ const AdminAssessments: React.FC = () => {
             ))}
           </div>
           {course && tab === 'tests' && <TestsPanel key={course.id} course={course} canManage={overview.canManage} canGrade={overview.canGrade} />}
-          {course && tab === 'questions' && <QuestionsPanel key={course.id} course={course} canManage={overview.canManage} />}
+          {course && tab === 'questions' && <QuestionsPanel key={course.id} course={course} canManage={overview.canManage} runnable={overview.runner.available ? overview.runner.languages : []} />}
           {course && tab === 'students' && <StudentsPanel key={course.id} course={course} canManage={overview.canManageStudents} />}
           {tab === 'marking' && <MarkingPanel canGrade={overview.canGrade} onChanged={load} />}
         </>

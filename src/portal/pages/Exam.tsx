@@ -4,7 +4,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft, ChevronRight, Cloud, CloudOff, Eraser, Flag, LayoutGrid, Loader2, Maximize, ShieldAlert, Wifi, WifiOff, X,
 } from 'lucide-react';
-import { PaperQuestion, PaperView, Receipt, ResponseValue, portalApi, toPortalError } from '../api';
+import { LabStatus, PaperQuestion, PaperView, Receipt, ResponseValue, isLab, portalApi, toPortalError } from '../api';
+import CodeWorkspace from '../lab/CodeWorkspace';
+import SqlWorkspace from '../lab/SqlWorkspace';
 import {
   Answers, applySaved, change, counts, forgetLease, formatClock, fromServer, hasPending, isAnswered, paletteState, pending,
   recallLease, rememberLease, remainingMs, saveState, serverOffset, visit,
@@ -21,6 +23,9 @@ const FINALIZED: Record<string, string> = {
   STAFF: 'Your instructor closed the test. Your saved answers were submitted.',
   POLICY: 'The test was submitted under the rules shown before you started. Your saved answers are kept, and you can ask for a review.',
 };
+
+/** The data science studio arrives in its own module; until it loads, the question is still answerable later. */
+const DataStudioSlot: React.FC = () => <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">The data science studio is loading.</p>;
 
 const Exam: React.FC = () => {
   const { testId = '' } = useParams();
@@ -46,6 +51,7 @@ const Exam: React.FC = () => {
   const [strikes, setStrikes] = useState(0);
   const [needFullscreen, setNeedFullscreen] = useState(false);
   const [textSize, setTextSize] = useState(16);
+  const [labStatus, setLabStatus] = useState<LabStatus | null>(null);
 
   // The async work below must read the latest values, not the ones from the render that started
   // it. So answers and phase are written to a ref and to state together, in one place each.
@@ -85,6 +91,10 @@ const Exam: React.FC = () => {
     setDeadline(view.deadlineAt);
     setStrikes(view.strikes);
     setNeedFullscreen(view.test.policy === 'STRICT' && fullscreenSupported() && !document.fullscreenElement);
+    // A paper with labs asks once what can run, so only working languages are offered.
+    if (view.sections.some(s => s.questions.some(x => isLab(x.type)))) {
+      portalApi.labStatus().then(setLabStatus).catch(() => setLabStatus({ available: false, languages: [], sql: false, ds: false }));
+    }
     setPhase('running');
   }, [testId, setPhase, updateAnswers]);
 
@@ -304,7 +314,8 @@ const Exam: React.FC = () => {
     window.addEventListener('beforeunload', onUnload);
     document.addEventListener('fullscreenchange', onFullscreen);
     const blocked = ['copy', 'cut', 'paste', 'contextmenu', 'dragstart', 'drop'];
-    if (strict) blocked.forEach(n => document.addEventListener(n, block));
+    // In the capture phase, so the code editors are covered as well as ordinary text.
+    if (strict) blocked.forEach(n => document.addEventListener(n, block, true));
 
     return () => {
       // Everything goes back to normal the moment the exam screen is left.
@@ -314,7 +325,7 @@ const Exam: React.FC = () => {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeunload', onUnload);
       document.removeEventListener('fullscreenchange', onFullscreen);
-      if (strict) blocked.forEach(n => document.removeEventListener(n, block));
+      if (strict) blocked.forEach(n => document.removeEventListener(n, block, true));
     };
   }, [phase, strict, watched, flush, sendEvent]);
 
@@ -405,6 +416,7 @@ const Exam: React.FC = () => {
   const mandatoryMissing = paper.sections.filter(s => s.mandatory && s.questions.some(x => !isAnswered(answers[x.id]?.response))).length;
   const urgent = left < 5 * 60 * 1000;
   const submitting = phase === 'submitting';
+  const lab = isLab(q.type);
 
   const palette = (
     <nav aria-label="Questions">
@@ -488,9 +500,9 @@ const Exam: React.FC = () => {
         )}
       </header>
 
-      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div className={cx('mx-auto grid gap-6 px-4 py-6', lab ? 'max-w-[1700px]' : 'max-w-6xl lg:grid-cols-[minmax(0,1fr)_280px]')}>
         <main>
-          <Card className="p-6">
+          <Card className={lab ? 'p-4' : 'p-6'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-gray-500">{current.section.title || 'Section'} · Question {index + 1} of {questions.length}</p>
               <div className="flex items-center gap-2">
@@ -500,13 +512,22 @@ const Exam: React.FC = () => {
               </div>
             </div>
 
-            {q.body.passage && <div className="mt-4 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl bg-gray-50 p-4 text-sm text-gray-800" tabIndex={0}>{q.body.passage}</div>}
-            <h1 className="mt-4 whitespace-pre-wrap text-lg font-medium text-secondary" id="question-text">{q.body.prompt}</h1>
-            {q.body.snippet && (
+            {lab && paper.lease && (
+              <div className="mt-4">
+                {q.type === 'CODING' && <CodeWorkspace key={q.id} q={q} response={a?.response ?? null} saved={paper.answers[q.id]} onChange={r => setResponse(q, r)}
+                  attemptId={paper.attemptId} lease={paper.lease} practice={policy === 'PRACTICE'} available={labStatus ? (labStatus.available ? labStatus.languages : []) : null} flushNow={flush} />}
+                {q.type === 'SQL' && <SqlWorkspace key={q.id} q={q} response={a?.response ?? null} saved={paper.answers[q.id]} onChange={r => setResponse(q, r)}
+                  attemptId={paper.attemptId} lease={paper.lease} practice={policy === 'PRACTICE'} available={labStatus ? labStatus.available && labStatus.sql : null} flushNow={flush} />}
+                {q.type === 'DATA_SCIENCE' && <DataStudioSlot />}
+              </div>
+            )}
+            {!lab && q.body.passage && <div className="mt-4 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl bg-gray-50 p-4 text-sm text-gray-800" tabIndex={0}>{q.body.passage}</div>}
+            {!lab && <h1 className="mt-4 whitespace-pre-wrap text-lg font-medium text-secondary" id="question-text">{q.body.prompt}</h1>}
+            {!lab && q.body.snippet && (
               <pre className="mt-3 overflow-x-auto rounded-xl bg-gray-900 p-4 text-gray-100" style={{ fontSize: textSize - 2 }} tabIndex={0}><code>{q.body.snippet}</code></pre>
             )}
 
-            <div className="mt-5">
+            <div className={lab ? 'hidden' : 'mt-5'}>
               {(q.type === 'SINGLE_CHOICE' || q.type === 'MULTIPLE_CHOICE') && (
                 <fieldset aria-labelledby="question-text">
                   <legend className="sr-only">{q.type === 'SINGLE_CHOICE' ? 'Choose one' : 'Choose all that apply'}</legend>
@@ -543,7 +564,7 @@ const Exam: React.FC = () => {
                 </div>
               )}
 
-              {!['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'NUMERIC'].includes(q.type) && (
+              {!lab && !['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'NUMERIC'].includes(q.type) && (
                 <div>
                   <div className="mb-1 flex items-center justify-between">
                     <label htmlFor={`a-${q.id}`} className="text-sm font-medium text-secondary">
@@ -583,17 +604,18 @@ const Exam: React.FC = () => {
         </main>
 
         {/* The palette: a side panel on a wide screen, a drawer on a phone. */}
-        <aside className="hidden lg:block"><Card className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto p-4">{palette}</Card></aside>
+        {!lab && <aside className="hidden lg:block"><Card className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto p-4">{palette}</Card></aside>}
       </div>
 
+      {/* A lab needs the width, so its question list lives behind this button on every screen. */}
       <button type="button" onClick={() => setPaletteOpen(true)} aria-expanded={paletteOpen}
-        className="fixed bottom-4 right-4 z-20 inline-flex items-center gap-2 rounded-full bg-secondary px-5 py-3 text-sm font-semibold text-white shadow-lg lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+        className={cx('fixed bottom-4 right-4 z-20 inline-flex items-center gap-2 rounded-full bg-secondary px-5 py-3 text-sm font-semibold text-white shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2', !lab && 'lg:hidden')}>
         <LayoutGrid size={16} aria-hidden="true" /> Questions {tally.answered}/{tally.total}
       </button>
       {paletteOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Questions">
+        <div className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="Questions">
           <div className="absolute inset-0 bg-black/40" onClick={() => setPaletteOpen(false)} />
-          <div className="absolute inset-x-0 bottom-0 max-h-[75vh] overflow-y-auto rounded-t-3xl bg-white p-5">
+          <div className="absolute inset-x-0 bottom-0 mx-auto max-h-[75vh] max-w-xl overflow-y-auto rounded-t-3xl bg-white p-5">
             <div className="mb-3 flex items-center justify-between">
               <p className="font-bold text-secondary">Questions</p>
               <button type="button" onClick={() => setPaletteOpen(false)} aria-label="Close" className="rounded-lg p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><X size={18} /></button>

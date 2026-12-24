@@ -1,16 +1,17 @@
-import { AnswerKey, Board, QuestionBody, QuestionType, ResponseValue, portalHttp as http } from './api';
+import { AnswerKey, Board, LabFeedback, QuestionBody, QuestionType, ResponseValue, portalHttp as http } from './api';
 
 /** What the staff "Tests" tab talks to. Every call is re-checked on the server against the member of staff's courses. */
 
 export interface StaffCourse { id: string; name: string; slug?: string | null; batches: { id: string; name: string; startDate?: string }[]; students: number; series: number; }
-export interface Overview { courses: StaffCourse[]; canManage: boolean; canGrade: boolean; canManageStudents: boolean; awaitingMarking: number; serverNow: string; }
+export interface RunnerStatus { available: boolean; configured: boolean; languages: string[]; sql: boolean; ds: boolean; problems: string[]; queue: { queued: number; running: number; failed: number }; }
+export interface Overview { courses: StaffCourse[]; canManage: boolean; canGrade: boolean; canManageStudents: boolean; awaitingMarking: number; runner: RunnerStatus; serverNow: string; }
 
 export interface BankQuestion {
   id: string; courseId: string; type: QuestionType; title?: string | null; module?: string | null; topic?: string | null; tags?: string | null;
   difficulty?: string | null; status: 'DRAFT' | 'ACTIVE' | 'ARCHIVED'; version: number; defaultMarks: number;
-  body: QuestionBody; key?: AnswerKey | null; updatedAt?: string;
+  body: QuestionBody; key?: AnswerKey | null; updatedAt?: string; lab?: boolean; verified?: boolean; verifyNote?: string | null;
 }
-export type QuestionInput = Omit<BankQuestion, 'id' | 'version' | 'updatedAt'>;
+export type QuestionInput = Omit<BankQuestion, 'id' | 'version' | 'updatedAt' | 'lab' | 'verified' | 'verifyNote'>;
 
 export interface ConfigItem { questionId: string; marks: number; negative: number; partial?: string | null; }
 export interface ConfigSection { id: string; title: string; timeLimitSeconds?: number | null; mandatory: boolean; items: ConfigItem[]; }
@@ -44,6 +45,7 @@ export interface AttemptRow {
 export interface ReviewQuestion {
   id: string; type: QuestionType; title?: string | null; topic?: string | null; body: QuestionBody; marks: number; negative: number;
   key?: AnswerKey | null; response?: ResponseValue | null; awarded?: number | null; grading?: string | null; feedback?: string | null;
+  lab?: LabFeedback | null;
 }
 export interface AttemptReview {
   attemptId: string; testId: string; test: string; student: string; userId: string; status: string; startedAt: string; deadlineAt: string;
@@ -77,8 +79,13 @@ export const staffApi = {
     put(`/students/${userId}/enrolments`, body),
 
   questions: (courseId: string, q?: string, type?: string) => get<BankQuestion[]>('/questions', { courseId, q, type }),
-  saveQuestion: (id: string | null, body: QuestionInput) => (id ? put<BankQuestion>(`/questions/${id}`, body) : post<BankQuestion>('/questions', body)),
+  // Saving a lab question also runs its reference solution in the runner, which takes a few seconds.
+  saveQuestion: (id: string | null, body: QuestionInput) => (id
+    ? http.put<BankQuestion>(`/portal/admin/questions/${id}`, body, { timeout: 180000 }).then(r => r.data)
+    : http.post<BankQuestion>('/portal/admin/questions', body, { timeout: 180000 }).then(r => r.data)),
   duplicateQuestion: (id: string) => post<BankQuestion>(`/questions/${id}/duplicate`),
+  verifyQuestion: (id: string) => http.post<BankQuestion>(`/portal/admin/questions/${id}/verify`, {}, { timeout: 180000 }).then(r => r.data),
+  regradeLabs: (attemptId: string) => post<{ requeued: number }>(`/attempts/${attemptId}/regrade-labs`),
 
   series: (courseId: string) => get<StaffSeries[]>('/series', { courseId }),
   saveSeries: (id: string | null, body: Partial<StaffSeries>) => (id ? put<StaffSeries>(`/series/${id}`, body) : post<StaffSeries>('/series', body)),

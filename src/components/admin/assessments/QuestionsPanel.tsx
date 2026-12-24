@@ -4,8 +4,9 @@ import { QuestionType, toPortalError } from '../../../portal/api';
 import { BankQuestion, QuestionInput, StaffCourse, staffApi } from '../../../portal/staffApi';
 import { Button, Card, Chip, Empty, ErrorNote, Spinner, TYPE_LABEL } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
+import { CodeFields, SqlFields, blankCode, blankSql } from './LabEditors';
 
-const TYPES: QuestionType[] = ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'NUMERIC', 'SHORT_ANSWER', 'OUTPUT_PREDICTION', 'DEBUGGING', 'CASE_STUDY', 'MANUAL'];
+const TYPES: QuestionType[] = ['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'NUMERIC', 'SHORT_ANSWER', 'OUTPUT_PREDICTION', 'DEBUGGING', 'CASE_STUDY', 'MANUAL', 'CODING', 'SQL'];
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
 const blank = (courseId: string): QuestionInput => ({
@@ -17,13 +18,20 @@ const blank = (courseId: string): QuestionInput => ({
 /** Empty strings become nulls so an unused field is not stored as a version difference. */
 const tidy = (q: QuestionInput): QuestionInput => {
   const choice = q.type === 'SINGLE_CHOICE' || q.type === 'MULTIPLE_CHOICE';
+  const code = q.type === 'CODING' ? q.body.code ?? blankCode().spec : null;
+  const codeKey = q.type === 'CODING' ? q.key?.code ?? blankCode().key : null;
   return {
     ...q,
     body: {
       prompt: q.body.prompt.trim(), options: choice ? q.body.options : null, snippet: q.body.snippet?.trim() ? q.body.snippet : null,
       snippetLanguage: q.body.snippet?.trim() ? q.body.snippetLanguage || null : null, unit: q.body.unit?.trim() || null, passage: q.body.passage?.trim() ? q.body.passage : null,
+      // The examples in the question are the tests marked as samples, so the two can never disagree.
+      code: code && codeKey ? { ...code, samples: codeKey.tests.filter(t => t.visible).map(t => ({ input: t.input, output: t.expected, explanation: null })) } : null,
+      sql: q.type === 'SQL' ? q.body.sql ?? blankSql().spec : null, ds: q.type === 'DATA_SCIENCE' ? q.body.ds ?? null : null,
     },
     key: {
+      code: codeKey ? { ...codeKey, reference: Object.fromEntries(Object.entries(codeKey.reference).filter(([l, v]) => code!.languages.includes(l) && v?.trim())) } : null,
+      sql: q.type === 'SQL' ? q.key?.sql ?? blankSql().key : null, ds: q.type === 'DATA_SCIENCE' ? q.key?.ds ?? null : null,
       correct: choice ? q.key?.correct ?? [] : null,
       value: q.type === 'NUMERIC' ? q.key?.value ?? null : null,
       tolerance: q.type === 'NUMERIC' ? q.key?.tolerance ?? 0 : null,
@@ -33,10 +41,12 @@ const tidy = (q: QuestionInput): QuestionInput => {
   };
 };
 
-const Editor: React.FC<{ initial: QuestionInput; id: string | null; onClose: (saved: boolean) => void }> = ({ initial, id, onClose }) => {
+const Editor: React.FC<{ initial: QuestionInput; id: string | null; runnable: string[]; onClose: (saved: boolean) => void }> = ({ initial, id, runnable, onClose }) => {
   const toast = useToast();
   const [q, setQ] = useState<QuestionInput>(initial);
   const [busy, setBusy] = useState(false);
+  const [check, setCheck] = useState('');
+  const [savedId, setSavedId] = useState<string | null>(id);
   const choice = q.type === 'SINGLE_CHOICE' || q.type === 'MULTIPLE_CHOICE';
   const options = q.body.options ?? [];
   const correct = q.key?.correct ?? [];
@@ -46,8 +56,15 @@ const Editor: React.FC<{ initial: QuestionInput; id: string | null; onClose: (sa
   const save = async (status: 'DRAFT' | 'ACTIVE') => {
     setBusy(true);
     try {
-      await staffApi.saveQuestion(id, tidy({ ...q, status }));
-      toast.success(status === 'DRAFT' ? 'Saved as a draft.' : 'Question saved.');
+      const saved = await staffApi.saveQuestion(savedId, tidy({ ...q, status }));
+      if (saved.lab && status === 'ACTIVE' && !saved.verified) {
+        // Saved, but its own reference solution did not pass: say why and stay on the form.
+        setCheck(saved.verifyNote ?? 'The check did not pass.');
+        setSavedId(saved.id);
+        toast.error('Saved, but the check did not pass. See the note at the bottom.');
+        return;
+      }
+      toast.success(status === 'DRAFT' ? 'Saved as a draft.' : saved.lab ? 'Saved. The reference solution passes every test.' : 'Question saved.');
       onClose(true);
     } catch (err) { toast.error(toPortalError(err).message); } finally { setBusy(false); }
   };
@@ -76,8 +93,15 @@ const Editor: React.FC<{ initial: QuestionInput; id: string | null; onClose: (sa
         <textarea className={field} rows={3} value={q.body.prompt} onChange={e => setBody({ prompt: e.target.value })} /></label>
       {q.type === 'CASE_STUDY' && <label className="block text-sm"><span className="mb-1 block text-gray-500">Passage or case</span>
         <textarea className={field} rows={5} value={q.body.passage ?? ''} onChange={e => setBody({ passage: e.target.value })} /></label>}
-      <label className="block text-sm"><span className="mb-1 block text-gray-500">Code shown with the question (optional)</span>
-        <textarea className={`${field} font-mono`} rows={4} value={q.body.snippet ?? ''} onChange={e => setBody({ snippet: e.target.value })} spellCheck={false} /></label>
+      {q.type !== 'CODING' && q.type !== 'SQL' && <label className="block text-sm"><span className="mb-1 block text-gray-500">Code shown with the question (optional)</span>
+        <textarea className={`${field} font-mono`} rows={4} value={q.body.snippet ?? ''} onChange={e => setBody({ snippet: e.target.value })} spellCheck={false} /></label>}
+      {q.type === 'CODING' && (
+        <CodeFields spec={q.body.code ?? blankCode().spec} codeKey={q.key?.code ?? blankCode().key} runnable={runnable}
+          onSpec={code => setBody({ code })} onKey={code => setKey({ code })} />
+      )}
+      {q.type === 'SQL' && (
+        <SqlFields spec={q.body.sql ?? blankSql().spec} sqlKey={q.key?.sql ?? blankSql().key} onSpec={sql => setBody({ sql })} onKey={sql => setKey({ sql })} />
+      )}
 
       {choice && (
         <fieldset className="space-y-2">
@@ -119,15 +143,19 @@ const Editor: React.FC<{ initial: QuestionInput; id: string | null; onClose: (sa
       )}
       <label className="block text-sm"><span className="mb-1 block text-gray-500">Explanation shown with the result (optional)</span>
         <textarea className={field} rows={2} value={q.key?.explanation ?? ''} onChange={e => setKey({ explanation: e.target.value })} /></label>
+      {(q.type === 'CODING' || q.type === 'SQL') && (
+        <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-700">When you save, the reference solution is run in the code runner against every test. The question can go in a published test only once that passes. This takes a few seconds.</p>
+      )}
+      {check && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900" role="alert"><p className="font-semibold">The check did not pass</p><p className="mt-1 whitespace-pre-wrap">{check}</p></div>}
       <div className="flex justify-end gap-3">
         <Button tone="ghost" busy={busy} onClick={() => save('DRAFT')}>Save as draft</Button>
-        <Button busy={busy} onClick={() => save('ACTIVE')}>Save question</Button>
+        <Button busy={busy} onClick={() => save('ACTIVE')}>{q.type === 'CODING' || q.type === 'SQL' ? 'Save and check' : 'Save question'}</Button>
       </div>
     </Card>
   );
 };
 
-const QuestionsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({ course, canManage }) => {
+const QuestionsPanel: React.FC<{ course: StaffCourse; canManage: boolean; runnable: string[] }> = ({ course, canManage, runnable }) => {
   const toast = useToast();
   const [list, setList] = useState<BankQuestion[] | null>(null);
   const [error, setError] = useState('');
@@ -141,7 +169,7 @@ const QuestionsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({
   }, [course.id, q, type]);
   useEffect(() => { const t = window.setTimeout(load, 250); return () => window.clearTimeout(t); }, [load]);
 
-  if (editing) return <Editor id={editing.id} initial={editing.value} onClose={saved => { setEditing(null); if (saved) load(); }} />;
+  if (editing) return <Editor id={editing.id} initial={editing.value} runnable={runnable} onClose={saved => { setEditing(null); if (saved) load(); }} />;
 
   return (
     <div className="space-y-4">
@@ -166,6 +194,8 @@ const QuestionsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({
               </div>
               <div className="flex items-center gap-2">
                 {x.status !== 'ACTIVE' && <Chip tone={x.status === 'DRAFT' ? 'amber' : 'gray'}>{x.status === 'DRAFT' ? 'Draft' : 'Archived'}</Chip>}
+                {x.lab && x.status === 'ACTIVE' && (x.verified ? <Chip tone="green">Checked</Chip> : <Chip tone="red">Check failed</Chip>)}
+                {x.lab && !x.verified && canManage && <Button tone="ghost" onClick={async () => { try { const r = await staffApi.verifyQuestion(x.id); if (r.verified) toast.success('The check passes.'); else toast.error(r.verifyNote ?? 'The check did not pass.'); load(); } catch (err) { toast.error(toPortalError(err).message); } }}>Check again</Button>}
                 {canManage && <>
                   <Button tone="ghost" onClick={() => setEditing({ id: x.id, value: { ...blank(course.id), ...x, key: { ...blank(course.id).key, ...(x.key ?? {}) }, body: { ...blank(course.id).body, ...x.body, options: x.body.options ?? blank(course.id).body.options } } })}>Edit</Button>
                   <button aria-label="Duplicate question" className="rounded-lg p-2 text-gray-400 hover:text-secondary"
