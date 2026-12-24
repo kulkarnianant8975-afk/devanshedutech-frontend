@@ -1,0 +1,129 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { LogOut, KeyRound } from 'lucide-react';
+import Logo from '../components/Logo';
+import { portalApi, StudentMe, toPortalError } from '../portal/api';
+import { Card, ErrorNote, Spinner } from '../portal/ui';
+import Login from '../portal/pages/Login';
+import ChangePassword from '../portal/pages/ChangePassword';
+import Dashboard from '../portal/pages/Dashboard';
+import Course from '../portal/pages/Course';
+import TestDetails from '../portal/pages/TestDetails';
+import Exam from '../portal/pages/Exam';
+import Result from '../portal/pages/Result';
+import Rankings from '../portal/pages/Rankings';
+
+/**
+ * The student portal: its own shell, signed in through the site's existing session.
+ *
+ * A link to any page inside it survives sign-in: an unsigned visitor is sent to the login page
+ * with the address they wanted, and is returned to it afterwards.
+ */
+const Portal: React.FC = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [me, setMe] = useState<StudentMe | null>(null);
+  const [state, setState] = useState<'checking' | 'signedOut' | 'signedIn' | 'notStudent' | 'unavailable'>('checking');
+  const [problem, setProblem] = useState('');
+
+  const check = useCallback(async () => {
+    try {
+      setMe(await portalApi.me());
+      setState('signedIn');
+    } catch (err) {
+      const e = toPortalError(err);
+      if (e.status === 401) setState('signedOut');
+      else if (e.status === 403) setState('notStudent');
+      else if (e.status === 404) setState('unavailable');
+      else { setProblem(e.message); setState('unavailable'); }
+    }
+  }, []);
+
+  useEffect(() => { check(); }, [check]);
+
+  const signOut = async () => {
+    try { await portalApi.logout(); } catch { /* the session is gone either way */ }
+    setMe(null);
+    setState('signedOut');
+    navigate('/portal/login');
+  };
+
+  if (state === 'checking') return <div className="min-h-screen bg-background"><Spinner /></div>;
+
+  if (state === 'unavailable') {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <Card className="max-w-md p-8 text-center">
+          <div className="flex justify-center mb-4"><Logo /></div>
+          <h1 className="text-xl font-bold text-secondary">The student portal is not open yet</h1>
+          <p className="mt-2 text-sm text-gray-600">{problem || 'It will be available here soon. Ask at the office if you were told to sign in.'}</p>
+          <Link to="/" className="mt-4 inline-block font-semibold text-primary underline">Back to the website</Link>
+        </Card>
+      </div>
+    );
+  }
+
+  if (state === 'notStudent') {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <Card className="max-w-md p-8 text-center">
+          <h1 className="text-xl font-bold text-secondary">This area is for students</h1>
+          <p className="mt-2 text-sm text-gray-600">You are signed in with a staff account. Tests are managed from the admin panel.</p>
+          <div className="mt-4 flex justify-center gap-4">
+            <Link to="/admin" className="font-semibold text-primary underline">Open the admin panel</Link>
+            <button onClick={signOut} className="font-semibold text-secondary underline">Sign out</button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  const onLoginPage = location.pathname.startsWith('/portal/login');
+  if (state === 'signedOut') {
+    if (!onLoginPage) return <Navigate to={`/portal/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+    return <Login onSignedIn={m => { setMe(m); setState('signedIn'); }} />;
+  }
+  if (onLoginPage) return <Navigate to="/portal" replace />;
+
+  // The exam fills the screen on its own: no navigation to wander off through.
+  const inExam = /^\/portal\/test\/[^/]+\/exam/.test(location.pathname);
+  if (inExam && !me?.mustChangePassword) {
+    return <Routes><Route path="test/:testId/exam" element={<Exam />} /></Routes>;
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      <a href="#portal-main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:shadow">Skip to content</a>
+      <header className="border-b border-gray-200 bg-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+          <Link to="/portal" aria-label="Student portal home" className="shrink-0"><Logo /></Link>
+          <nav aria-label="Portal" className="flex items-center gap-1 text-sm font-medium">
+            <Link to="/portal" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Dashboard</Link>
+            <Link to="/portal/password" className="hidden rounded-lg px-3 py-2 text-secondary hover:text-primary sm:inline-flex sm:items-center sm:gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><KeyRound size={15} aria-hidden="true" /> Password</Link>
+            <span className="hidden px-3 text-gray-500 md:inline">{me?.name}</span>
+            <button onClick={signOut} className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <LogOut size={15} aria-hidden="true" /> Sign out
+            </button>
+          </nav>
+        </div>
+      </header>
+      <main id="portal-main" className="mx-auto max-w-6xl px-4 py-8">
+        {me?.mustChangePassword ? (
+          <ChangePassword forced onDone={setMe} />
+        ) : (
+          <Routes>
+            <Route index element={<Dashboard />} />
+            <Route path="password" element={<ChangePassword forced={false} onDone={m => { setMe(m); navigate('/portal'); }} />} />
+            <Route path="course/:course" element={<Course />} />
+            <Route path="course/:course/rankings" element={<Rankings />} />
+            <Route path="test/:testId" element={<TestDetails />} />
+            <Route path="result/:attemptId" element={<Result />} />
+            <Route path="*" element={<ErrorNote>That page does not exist. <Link to="/portal" className="underline">Go to the dashboard</Link>.</ErrorNote>} />
+          </Routes>
+        )}
+      </main>
+    </div>
+  );
+};
+
+export default Portal;

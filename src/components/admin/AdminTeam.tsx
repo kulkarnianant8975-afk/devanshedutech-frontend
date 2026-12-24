@@ -26,6 +26,9 @@ const ROLE_STYLES: Record<RoleName, string> = {
   MANAGER: 'bg-blue-50 text-blue-700 border-blue-100',
   SALES_EXECUTIVE: 'bg-emerald-50 text-emerald-700 border-emerald-100',
   VIEWER: 'bg-gray-100 text-gray-600 border-gray-200',
+  INSTRUCTOR: 'bg-sky-50 text-sky-700 border-sky-100',
+  REVIEWER: 'bg-teal-50 text-teal-700 border-teal-100',
+  STUDENT: 'bg-gray-100 text-gray-600 border-gray-200',
   NONE: 'bg-red-50 text-red-600 border-red-100',
 };
 

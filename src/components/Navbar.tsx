@@ -4,6 +4,7 @@ import { Menu, X, Phone } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 import Logo from './Logo';
+import { portalEnabledAtBuild } from '../portal/api';
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -25,6 +26,8 @@ const Navbar = () => {
     { name: 'Courses', path: '/courses' },
     { name: 'Reviews', path: '/reviews' },
     { name: 'Contact', path: '/contact' },
+    // Shown only in a build made with the portal switched on, so it can ship dark.
+    ...(portalEnabledAtBuild ? [{ name: 'Student Portal', path: '/portal' }] : []),
   ];
 
   return (

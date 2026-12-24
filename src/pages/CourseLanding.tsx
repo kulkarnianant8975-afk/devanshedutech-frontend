@@ -8,6 +8,7 @@ import {
 import { courseService, leadService, settingsService } from '../services/api';
 import { getAttribution } from '../lib/attribution';
 import { CourseResponseDTO } from '../dtos';
+import { portalEnabledAtBuild } from '../portal/api';
 
 /**
  * One page per course, so an advertisement has somewhere specific to send people.
@@ -153,6 +154,16 @@ const CourseLanding: React.FC = () => {
             >
               <Download className="w-4 h-4" /> Download the syllabus
             </a>
+          )}
+
+          {/* For students already on the course: straight to its tests, through sign-in if needed. */}
+          {portalEnabledAtBuild && (
+            <Link
+              to={`/portal/course/${course.id}`}
+              className="ml-0 mt-3 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:ml-3 sm:mt-0"
+            >
+              Tests &amp; Labs for enrolled students
+            </Link>
           )}
         </motion.div>
 

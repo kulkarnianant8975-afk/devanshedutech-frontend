@@ -40,6 +40,7 @@ const StudentReviews = lazyWithRetry(() => import('./pages/StudentReviews'));
 const CourseLanding = lazyWithRetry(() => import('./pages/CourseLanding'));
 const Contact    = lazyWithRetry(() => import('./pages/Contact'));
 const Admin      = lazyWithRetry(() => import('./pages/Admin'));
+const Portal     = lazyWithRetry(() => import('./pages/Portal'));
 
 import { useAnalytics } from './lib/useAnalytics';
 import { usePersistedState } from './lib/usePersistedState';
@@ -64,7 +65,9 @@ const AppContent = () => {
   
   const location = useLocation();
   const { trackEvent } = useAnalytics();
-  const isAdmin = location.pathname.startsWith('/admin');
+  // The staff panel and the student portal each bring their own shell: no marketing header,
+  // footer, chat bubble or enrolment pop-up over a counsellor's work or a student's exam.
+  const isAdmin = location.pathname.startsWith('/admin') || location.pathname.startsWith('/portal');
 
   useEffect(() => {
     const handleScroll = () => {
@@ -122,6 +125,7 @@ const AppContent = () => {
               <Route path="/courses/:slug" element={<CourseLanding />} />
               <Route path="/contact" element={<Contact />} />
               <Route path="/admin"   element={<Admin />} />
+              <Route path="/portal/*" element={<Portal />} />
             </Routes>
           </Suspense>
         </AnimatePresence>

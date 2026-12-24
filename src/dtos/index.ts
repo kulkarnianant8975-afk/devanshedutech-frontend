@@ -287,6 +287,9 @@ export type RoleName =
   | 'MANAGER'
   | 'SALES_EXECUTIVE'
   | 'VIEWER'
+  | 'INSTRUCTOR'
+  | 'REVIEWER'
+  | 'STUDENT'
   | 'NONE';
 
 /**
@@ -299,7 +302,8 @@ export type PermissionName =
   | 'LEAD_VIEW_OWN' | 'LEAD_VIEW_ALL' | 'LEAD_CREATE' | 'LEAD_EDIT'
   | 'LEAD_ASSIGN' | 'LEAD_DELETE'
   | 'REPORT_VIEW' | 'REPORT_VIEW_TEAM'
-  | 'CONTENT_MANAGE' | 'SETTINGS_MANAGE' | 'AUDIT_VIEW';
+  | 'CONTENT_MANAGE' | 'SETTINGS_MANAGE' | 'AUDIT_VIEW'
+  | 'ASSESSMENT_VIEW' | 'ASSESSMENT_MANAGE' | 'ASSESSMENT_GRADE';
 
 export interface UserResponseDTO {
   id: string;

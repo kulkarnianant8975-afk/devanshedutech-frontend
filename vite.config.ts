@@ -22,7 +22,7 @@ export default defineConfig(() => {
           // A cached index.html points at asset filenames that a later build has removed, which
           // is a blank screen with no obvious cause.
           navigateFallbackDenylist: [
-            /^\/admin/, /^\/api/, /^\/auth/, /^\/oauth2/, /^\/login/,
+            /^\/admin/, /^\/portal/, /^\/api/, /^\/auth/, /^\/oauth2/, /^\/login/,
             // The masterclass landing pages are plain files in public/, not React routes.
             // Without these, a returning visitor with the service worker already installed
             // gets the cached SPA shell instead of the landing page - and the ad links point
