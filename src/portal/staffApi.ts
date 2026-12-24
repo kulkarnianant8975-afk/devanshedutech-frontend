@@ -93,6 +93,9 @@ export const staffApi = {
 
   datasets: (courseId: string) => get<StaffDataset[]>('/datasets', { courseId }),
   createDataset: (body: DatasetInput) => post<StaffDataset>('/datasets', body),
+  /** Writes the question and the test for a dataset and publishes them. Runs a model once to set the marking, so it can take half a minute. */
+  datasetProject: (id: string, body: { title?: string; marks?: number; minutes?: number; batchId?: string | null }) =>
+    http.post<ProjectMade>(`/portal/admin/datasets/${id}/project`, body, { timeout: 240000 }).then(r => r.data),
 
   series: (courseId: string) => get<StaffSeries[]>('/series', { courseId }),
   saveSeries: (id: string | null, body: Partial<StaffSeries>) => (id ? put<StaffSeries>(`/series/${id}`, body) : post<StaffSeries>('/series', body)),
@@ -212,7 +215,10 @@ export const IMPORT_TEMPLATE = [
   'manual,Explain a loop,Loops,medium,5,Explain in your own words what a for loop does.,,,,,,,,',
 ].join('\n');
 
+export interface ProjectMade { testId: string; title: string; metric: string; guessScore: number; modelScore: number; marks: number; minutes: number }
 export interface StaffDataset {
+  /** The tests that hold a question built on this dataset. Empty: students do not have it yet. */
+  projects?: { testId: string; title: string; status: string }[];
   id: string; courseId: string; name: string; version: number; description?: string | null; task: 'classification' | 'regression' | 'clustering';
   target?: string | null; idColumn: string; dictionary?: { column: string; meaning?: string | null; unit?: string | null }[];
   stats: { rows: number; columns: number; fields: { name: string; type: string; missing: number; unique: number }[] }; testRows: number; createdAt?: string;

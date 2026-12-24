@@ -91,7 +91,7 @@ export const DsFields: React.FC<{ spec: DsSpec | null | undefined; dsKey: DsKey 
   };
   return (
     <div className="space-y-4">
-      {datasets.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">There is no dataset for this course yet. Add one in the Datasets tab first.</p>}
+      {datasets.length === 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">The course chosen in the Course box (top right) has no dataset. Datasets belong to one course: change the course, or add the data in the Datasets tab. Tip: the Datasets tab can make the whole project for you with “Give to students”, so you do not need this form.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="text-sm"><span className="mb-1 block text-gray-500">Dataset</span>
           <select className={field} value={s.datasetId} onChange={e => choose(e.target.value)}><option value="">Choose…</option>
