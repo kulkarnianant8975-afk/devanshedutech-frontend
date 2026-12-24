@@ -1,0 +1,119 @@
+import { AnswerKey, Board, QuestionBody, QuestionType, ResponseValue, portalHttp as http } from './api';
+
+/** What the staff "Tests" tab talks to. Every call is re-checked on the server against the member of staff's courses. */
+
+export interface StaffCourse { id: string; name: string; slug?: string | null; batches: { id: string; name: string; startDate?: string }[]; students: number; series: number; }
+export interface Overview { courses: StaffCourse[]; canManage: boolean; canGrade: boolean; canManageStudents: boolean; awaitingMarking: number; serverNow: string; }
+
+export interface BankQuestion {
+  id: string; courseId: string; type: QuestionType; title?: string | null; module?: string | null; topic?: string | null; tags?: string | null;
+  difficulty?: string | null; status: 'DRAFT' | 'ACTIVE' | 'ARCHIVED'; version: number; defaultMarks: number;
+  body: QuestionBody; key?: AnswerKey | null; updatedAt?: string;
+}
+export type QuestionInput = Omit<BankQuestion, 'id' | 'version' | 'updatedAt'>;
+
+export interface ConfigItem { questionId: string; marks: number; negative: number; partial?: string | null; }
+export interface ConfigSection { id: string; title: string; timeLimitSeconds?: number | null; mandatory: boolean; items: ConfigItem[]; }
+export interface TestConfig {
+  syllabus?: string | null; allowedTools?: string | null; integrityRules?: string | null; passPercent: number;
+  rankingPolicy: 'FIRST' | 'BEST'; shuffleQuestions: boolean; shuffleOptions: boolean; strikeThreshold: number;
+  autoSubmitOnStrikes: boolean; showSolutions: boolean; floorAtZero: boolean; sections: ConfigSection[];
+}
+export interface StaffTest {
+  id: string; seriesId: string; courseId: string; title: string; kind: string; policy: 'PRACTICE' | 'STANDARD' | 'STRICT';
+  status: 'DRAFT' | 'PUBLISHED' | 'CLOSED'; closed: boolean; opensAt?: string | null; closesAt?: string | null;
+  durationSeconds: number; maxAttempts: number; releaseAt?: string | null; resultsReleasedAt?: string | null;
+  weight: number; required: boolean; freeAccess: boolean; version: number; config: TestConfig;
+  attempts: number; inProgress: number; awaitingReview: number; locked: boolean; problems?: string[];
+}
+export type TestInput = Pick<StaffTest, 'seriesId' | 'title' | 'kind' | 'policy' | 'opensAt' | 'closesAt' | 'durationSeconds'
+  | 'maxAttempts' | 'releaseAt' | 'weight' | 'required' | 'freeAccess' | 'config'>;
+
+export interface StaffSeries {
+  id: string; courseId: string; batchId?: string | null; title: string; description?: string | null; module?: string | null;
+  topic?: string | null; difficulty?: string | null; status: string; tests: StaffTest[];
+}
+
+export interface AttemptRow {
+  attemptId: string; userId: string; name: string; batch?: string | null; number: number; status: string; startedAt: string;
+  deadlineAt: string; submittedAt?: string | null; finalizedBy?: string | null; answered: number; questions: number;
+  lastSaveAt?: string | null; online: boolean; lastSeenAt?: string | null; strikes: number; flagged: boolean; extraSeconds: number;
+  voided: boolean; score?: number | null; maxScore?: number | null; percent?: number | null; passed?: boolean | null; toMark: number;
+}
+
+export interface ReviewQuestion {
+  id: string; type: QuestionType; title?: string | null; topic?: string | null; body: QuestionBody; marks: number; negative: number;
+  key?: AnswerKey | null; response?: ResponseValue | null; awarded?: number | null; grading?: string | null; feedback?: string | null;
+}
+export interface AttemptReview {
+  attemptId: string; testId: string; test: string; student: string; userId: string; status: string; startedAt: string; deadlineAt: string;
+  submittedAt?: string | null; finalizedBy?: string | null; receiptId?: string | null; score?: number | null; maxScore?: number | null;
+  percent?: number | null; passed?: boolean | null; strikes: number; flagged: boolean; voided: boolean; extraSeconds: number;
+  questions: ReviewQuestion[];
+  events: { type: string; category: string; at: string; merged: number; durationMs?: number | null; detail?: string | null }[];
+  history: { at: string; kind: string; questionId?: string | null; oldScore?: number | null; newScore?: number | null; reason?: string | null; by?: string | null }[];
+}
+
+export interface StaffStudent {
+  userId: string; name: string; mobile?: string | null; email?: string | null; alias?: string | null; active: boolean;
+  lastLoginAt?: string | null; mustChangePassword: boolean;
+  enrolments: { courseId: string; course: string; batchId?: string | null; batch?: string | null; status: string; accessType: string; expiresOn?: string | null }[];
+}
+export interface Candidate { leadId: string; name?: string; mobile?: string; email?: string | null; courseId?: string | null; course?: string | null; batchId?: string | null; }
+
+const get = <T,>(url: string, params?: Record<string, unknown>) => http.get<T>(`/portal/admin${url}`, { params }).then(r => r.data);
+const post = <T,>(url: string, body?: unknown) => http.post<T>(`/portal/admin${url}`, body ?? {}).then(r => r.data);
+const put = <T,>(url: string, body?: unknown) => http.put<T>(`/portal/admin${url}`, body ?? {}).then(r => r.data);
+
+export const staffApi = {
+  overview: () => get<Overview>('/overview'),
+
+  students: (courseId?: string) => get<StaffStudent[]>('/students', courseId ? { courseId } : undefined),
+  candidates: () => get<Candidate[]>('/students/candidates'),
+  createStudent: (body: { leadId: string; email?: string; courseId?: string; batchId?: string; accessType?: string; expiresOn?: string | null }) =>
+    post<{ userId: string; name: string; mobile: string; oneTimePassword: string }>('/students', body),
+  resetPassword: (userId: string) => post<{ userId: string; oneTimePassword: string }>(`/students/${userId}/password`),
+  enrol: (userId: string, body: { courseId: string; batchId?: string | null; accessType?: string; status?: string; expiresOn?: string | null }) =>
+    put(`/students/${userId}/enrolments`, body),
+
+  questions: (courseId: string, q?: string, type?: string) => get<BankQuestion[]>('/questions', { courseId, q, type }),
+  saveQuestion: (id: string | null, body: QuestionInput) => (id ? put<BankQuestion>(`/questions/${id}`, body) : post<BankQuestion>('/questions', body)),
+  duplicateQuestion: (id: string) => post<BankQuestion>(`/questions/${id}/duplicate`),
+
+  series: (courseId: string) => get<StaffSeries[]>('/series', { courseId }),
+  saveSeries: (id: string | null, body: Partial<StaffSeries>) => (id ? put<StaffSeries>(`/series/${id}`, body) : post<StaffSeries>('/series', body)),
+  test: (id: string) => get<StaffTest>(`/tests/${id}`),
+  saveTest: (id: string | null, body: TestInput) => (id ? put<StaffTest>(`/tests/${id}`, body) : post<StaffTest>('/tests', body)),
+  testAction: (id: string, action: 'publish' | 'unpublish' | 'close' | 'release' | 'unrelease') => post<StaffTest>(`/tests/${id}/${action}`),
+  preview: (id: string) => get<{ test: { title: string; policy: string; durationSeconds: number }; sections: { id: string; title?: string; questions: { id: string; type: QuestionType; body: QuestionBody; marks: number; negative: number }[] }[] }>(`/tests/${id}/preview`),
+  attempts: (id: string) => get<AttemptRow[]>(`/tests/${id}/attempts`),
+  testBoard: (id: string, batchId?: string) => get<Board>(`/tests/${id}/leaderboard`, batchId ? { batchId } : undefined),
+  seriesBoard: (id: string, batchId?: string) => get<Board>(`/series/${id}/leaderboard`, batchId ? { batchId } : undefined),
+  exempt: (testId: string, userId: string, reason: string) => post(`/tests/${testId}/exemptions`, { userId, reason }),
+  regrade: (testId: string, questionId: string, key: AnswerKey, reason: string) =>
+    post<{ scoresChanged: number }>(`/tests/${testId}/regrade`, { questionId, key, reason }),
+
+  attempt: (id: string) => get<AttemptReview>(`/attempts/${id}`),
+  mark: (id: string, questionId: string, awarded: number, feedback: string, reason?: string) =>
+    post<{ status: string; score: number; maxScore: number; percent: number }>(`/attempts/${id}/marks`, { questionId, awarded, feedback, reason }),
+  extend: (id: string, seconds: number, reason: string) => post(`/attempts/${id}/extend`, { seconds, reason }),
+  recover: (id: string, reason: string) => post(`/attempts/${id}/recover`, { reason }),
+  voidAttempt: (id: string, reason: string) => post(`/attempts/${id}/void`, { reason }),
+  marking: () => get<{ attemptId: string; testId: string; test: string; student: string; submittedAt?: string; toMark: number }[]>('/marking'),
+};
+
+export const emptyConfig = (): TestConfig => ({
+  syllabus: '', allowedTools: '', integrityRules: '', passPercent: 40, rankingPolicy: 'FIRST', shuffleQuestions: false,
+  shuffleOptions: false, strikeThreshold: 3, autoSubmitOnStrikes: false, showSolutions: true, floorAtZero: true,
+  sections: [{ id: 's1', title: 'Section A', mandatory: true, items: [] }],
+});
+
+/** datetime-local works in the browser's own zone; the server keeps UTC. */
+export const toLocalInput = (iso?: string | null): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+export const fromLocalInput = (value: string): string | null => (value ? new Date(value).toISOString() : null);

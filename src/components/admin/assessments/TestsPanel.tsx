@@ -1,0 +1,397 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Eye, Plus, Trash2 } from 'lucide-react';
+import { Board, toPortalError } from '../../../portal/api';
+import {
+  AttemptRow, BankQuestion, ConfigSection, StaffCourse, StaffSeries, StaffTest, TestInput, emptyConfig, fromLocalInput, staffApi, toLocalInput,
+} from '../../../portal/staffApi';
+import { Button, Card, Chip, Empty, ErrorNote, Spinner, KIND_LABEL, TYPE_LABEL, formatDuration, formatWhen } from '../../../portal/ui';
+import { useToast } from '../../../lib/toast';
+import AttemptReview from './AttemptReview';
+
+const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
+const KINDS = ['DAILY_PRACTICE', 'TOPIC_QUIZ', 'SECTIONAL', 'MOCK', 'FINAL', 'CODING_CHALLENGE', 'SQL_LAB', 'DATA_SCIENCE_PROJECT'];
+
+const statusChip = (t: StaffTest) => {
+  if (t.status === 'DRAFT') return <Chip tone="amber">Draft</Chip>;
+  if (t.resultsReleasedAt) return <Chip tone="green">Results released</Chip>;
+  if (t.closed) return <Chip tone="gray">Closed</Chip>;
+  if (t.opensAt && new Date(t.opensAt).getTime() > Date.now()) return <Chip tone="blue">Scheduled</Chip>;
+  return <Chip tone="orange">Open</Chip>;
+};
+
+// ---------------------------------------------------------------- the builder
+
+const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: StaffTest | null; onClose: () => void }> = ({ course, series, test, onClose }) => {
+  const toast = useToast();
+  const [form, setForm] = useState<TestInput>(() => test
+    ? { seriesId: test.seriesId, title: test.title, kind: test.kind, policy: test.policy, opensAt: test.opensAt, closesAt: test.closesAt, durationSeconds: test.durationSeconds,
+        maxAttempts: test.maxAttempts, releaseAt: test.releaseAt, weight: test.weight, required: test.required, freeAccess: test.freeAccess,
+        config: { ...emptyConfig(), ...test.config, sections: test.config.sections?.length ? test.config.sections : emptyConfig().sections } }
+    : { seriesId: series.id, title: '', kind: 'TOPIC_QUIZ', policy: 'STANDARD', opensAt: null, closesAt: null, durationSeconds: 1800, maxAttempts: 1,
+        releaseAt: null, weight: 1, required: true, freeAccess: false, config: emptyConfig() });
+  const [saved, setSaved] = useState<StaffTest | null>(test);
+  const [bank, setBank] = useState<BankQuestion[]>([]);
+  const [picking, setPicking] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof staffApi.preview>> | null>(null);
+
+  useEffect(() => { staffApi.questions(course.id).then(setBank).catch(() => setBank([])); }, [course.id]);
+
+  const locked = !!saved?.locked;
+  const cfg = form.config;
+  const setCfg = (patch: Partial<typeof cfg>) => setForm(f => ({ ...f, config: { ...f.config, ...patch } }));
+  const setSection = (i: number, patch: Partial<ConfigSection>) => setCfg({ sections: cfg.sections.map((s, n) => n === i ? { ...s, ...patch } : s) });
+  const used = new Set(cfg.sections.flatMap(s => s.items.map(x => x.questionId)));
+  const byId = new Map(bank.map(q => [q.id, q]));
+  const total = cfg.sections.reduce((n, s) => n + s.items.reduce((m, x) => m + (Number(x.marks) || 0), 0), 0);
+
+  const save = async (): Promise<StaffTest | null> => {
+    setBusy(true);
+    try {
+      const t = await staffApi.saveTest(saved?.id ?? null, form);
+      setSaved(t);
+      toast.success('Saved.');
+      return t;
+    } catch (err) { toast.error(toPortalError(err).message); return null; } finally { setBusy(false); }
+  };
+
+  const publish = async () => {
+    const t = await save();
+    if (!t) return;
+    if (t.problems?.length) return toast.error('Fix the points listed before publishing.');
+    try { await staffApi.testAction(t.id, 'publish'); toast.success('Published. Students can see it now.'); onClose(); }
+    catch (err) { toast.error(toPortalError(err).message); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <button onClick={onClose} className="inline-flex items-center gap-1 text-sm font-semibold text-primary"><ArrowLeft size={16} /> Back to {series.title}</button>
+      {locked && <ErrorNote>Students have already started this test, so its questions, marks, time limit and policy are fixed. You can still change the dates.</ErrorNote>}
+
+      <Card className="p-6 space-y-4">
+        <h3 className="text-lg font-bold text-secondary">{saved ? 'Edit test' : 'New test'}</h3>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="text-sm sm:col-span-2"><span className="mb-1 block text-gray-500">Name</span><input className={field} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Kind</span>
+            <select className={field} value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}>{KINDS.map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Policy</span>
+            <select className={field} disabled={locked} value={form.policy} onChange={e => setForm({ ...form, policy: e.target.value as TestInput['policy'], required: e.target.value !== 'PRACTICE' })}>
+              <option value="PRACTICE">Practice: unranked, results at once</option>
+              <option value="STANDARD">Standard exam: leaving the page is recorded</option>
+              <option value="STRICT">Strict exam: fullscreen, no copy or paste</option>
+            </select></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Opens (your local time)</span><input type="datetime-local" className={field} value={toLocalInput(form.opensAt)} onChange={e => setForm({ ...form, opensAt: fromLocalInput(e.target.value) })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Closes for everyone</span><input type="datetime-local" className={field} value={toLocalInput(form.closesAt)} onChange={e => setForm({ ...form, closesAt: fromLocalInput(e.target.value) })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Time limit (minutes)</span><input type="number" min={1} disabled={locked} className={field} value={Math.round(form.durationSeconds / 60)} onChange={e => setForm({ ...form, durationSeconds: Math.max(1, Number(e.target.value)) * 60 })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Attempts allowed</span><input type="number" min={1} className={field} value={form.maxAttempts} onChange={e => setForm({ ...form, maxAttempts: Math.max(1, Number(e.target.value)) })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Release results on (optional)</span><input type="datetime-local" className={field} value={toLocalInput(form.releaseAt)} onChange={e => setForm({ ...form, releaseAt: fromLocalInput(e.target.value) })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Pass mark %</span><input type="number" min={0} max={100} disabled={locked} className={field} value={cfg.passPercent} onChange={e => setCfg({ passPercent: Number(e.target.value) })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Weight in the series</span><input type="number" min={0.5} step={0.5} className={field} value={form.weight} onChange={e => setForm({ ...form, weight: Number(e.target.value) })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Ranked attempt</span>
+            <select className={field} disabled={locked} value={cfg.rankingPolicy} onChange={e => setCfg({ rankingPolicy: e.target.value as 'FIRST' | 'BEST' })}><option value="FIRST">First attempt</option><option value="BEST">Best attempt</option></select></label>
+        </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.required} onChange={e => setForm({ ...form, required: e.target.checked })} className="accent-[#FF6A00]" /> Counts in the series rank (a miss is 0)</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.freeAccess} onChange={e => setForm({ ...form, freeAccess: e.target.checked })} className="accent-[#FF6A00]" /> Open to free-access students</label>
+          <label className="flex items-center gap-2"><input type="checkbox" disabled={locked} checked={cfg.shuffleQuestions} onChange={e => setCfg({ shuffleQuestions: e.target.checked })} className="accent-[#FF6A00]" /> Shuffle questions</label>
+          <label className="flex items-center gap-2"><input type="checkbox" disabled={locked} checked={cfg.shuffleOptions} onChange={e => setCfg({ shuffleOptions: e.target.checked })} className="accent-[#FF6A00]" /> Shuffle options</label>
+          <label className="flex items-center gap-2"><input type="checkbox" disabled={locked} checked={cfg.showSolutions} onChange={e => setCfg({ showSolutions: e.target.checked })} className="accent-[#FF6A00]" /> Show answers after it closes</label>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Syllabus (shown before starting)</span><textarea rows={2} disabled={locked} className={field} value={cfg.syllabus ?? ''} onChange={e => setCfg({ syllabus: e.target.value })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Allowed tools</span><textarea rows={2} disabled={locked} className={field} value={cfg.allowedTools ?? ''} onChange={e => setCfg({ allowedTools: e.target.value })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Extra rule (optional)</span><textarea rows={2} disabled={locked} className={field} value={cfg.integrityRules ?? ''} onChange={e => setCfg({ integrityRules: e.target.value })} /></label>
+        </div>
+        {form.policy !== 'PRACTICE' && (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-gray-50 p-3 text-sm">
+            <label className="flex items-center gap-2">Flag for review after
+              <input type="number" min={1} max={20} disabled={locked} className={`${field} w-20`} value={cfg.strikeThreshold} onChange={e => setCfg({ strikeThreshold: Math.max(1, Number(e.target.value)) })} /> times leaving the page</label>
+            {form.policy === 'STRICT' && <label className="flex items-center gap-2"><input type="checkbox" disabled={locked} checked={cfg.autoSubmitOnStrikes} onChange={e => setCfg({ autoSubmitOnStrikes: e.target.checked })} className="accent-[#FF6A00]" /> Submit automatically at that point (students are told before they start)</label>}
+          </div>
+        )}
+      </Card>
+
+      {cfg.sections.map((s, si) => (
+        <Card key={s.id} className="p-6 space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <input aria-label="Section name" disabled={locked} className={`${field} max-w-xs font-semibold`} value={s.title} onChange={e => setSection(si, { title: e.target.value })} />
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={locked} checked={s.mandatory} onChange={e => setSection(si, { mandatory: e.target.checked })} className="accent-[#FF6A00]" /> Compulsory</label>
+            {cfg.sections.length > 1 && !locked && <button onClick={() => setCfg({ sections: cfg.sections.filter((_, n) => n !== si) })} className="ml-auto text-sm text-red-600">Remove section</button>}
+          </div>
+          {s.items.length === 0 ? <p className="text-sm text-gray-500">No questions in this section yet.</p> : (
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-gray-500"><th className="py-1 font-medium">Question</th><th className="py-1 font-medium w-24">Marks</th><th className="py-1 font-medium w-28">If wrong, minus</th><th className="py-1 font-medium w-36">Part marks</th><th className="w-8" /></tr></thead>
+              <tbody>
+                {s.items.map((item, ii) => {
+                  const q = byId.get(item.questionId);
+                  const setItem = (patch: Partial<typeof item>) => setSection(si, { items: s.items.map((x, n) => n === ii ? { ...x, ...patch } : x) });
+                  return (
+                    <tr key={item.questionId} className="border-t border-gray-100">
+                      <td className="py-2 pr-3"><p className="font-medium text-secondary">{q?.title || q?.body.prompt.slice(0, 60) || 'Removed question'}</p><p className="text-xs text-gray-500">{q ? `${TYPE_LABEL[q.type]} · ${q.topic || 'No topic'}` : ''}</p></td>
+                      <td><input type="number" min={0.5} step={0.5} disabled={locked} aria-label="Marks" className={field} value={item.marks} onChange={e => setItem({ marks: Number(e.target.value) })} /></td>
+                      <td><input type="number" min={0} step={0.25} disabled={locked} aria-label="Negative marks" className={field} value={item.negative} onChange={e => setItem({ negative: Number(e.target.value) })} /></td>
+                      <td>{q?.type === 'MULTIPLE_CHOICE' ? (
+                        <select disabled={locked} aria-label="Part marks" className={field} value={item.partial ?? 'NONE'} onChange={e => setItem({ partial: e.target.value })}><option value="NONE">All or nothing</option><option value="PROPORTIONAL">Proportional</option></select>
+                      ) : <span className="text-xs text-gray-400">–</span>}</td>
+                      <td>{!locked && <button aria-label="Remove question" onClick={() => setSection(si, { items: s.items.filter((_, n) => n !== ii) })} className="p-2 text-gray-400 hover:text-red-600"><Trash2 size={15} /></button>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {!locked && (picking === si ? (
+            <div className="rounded-xl border border-gray-200 p-3">
+              <div className="mb-2 flex items-center justify-between"><p className="text-sm font-semibold">Add from the question bank</p><button className="text-sm text-gray-500" onClick={() => setPicking(null)}>Done</button></div>
+              <div className="max-h-64 space-y-1 overflow-y-auto">
+                {bank.filter(q => q.status === 'ACTIVE' && !used.has(q.id)).map(q => (
+                  <button key={q.id} onClick={() => setSection(si, { items: [...s.items, { questionId: q.id, marks: q.defaultMarks, negative: 0, partial: null }] })}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-gray-50">
+                    <span className="truncate">{q.title || q.body.prompt.slice(0, 70)}</span><span className="shrink-0 text-xs text-gray-500">{TYPE_LABEL[q.type]} · {q.topic || 'No topic'}</span>
+                  </button>
+                ))}
+                {bank.filter(q => q.status === 'ACTIVE' && !used.has(q.id)).length === 0 && <p className="p-2 text-sm text-gray-500">No more active questions. Add some in the Question bank tab.</p>}
+              </div>
+            </div>
+          ) : <Button tone="ghost" onClick={() => setPicking(si)}><Plus size={14} /> Add questions</Button>)}
+        </Card>
+      ))}
+      {!locked && <Button tone="ghost" onClick={() => setCfg({ sections: [...cfg.sections, { id: `s${Date.now()}`, title: `Section ${String.fromCharCode(65 + cfg.sections.length)}`, mandatory: false, items: [] }] })}><Plus size={14} /> Add a section</Button>}
+
+      <Card className="p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-gray-600">{used.size} question{used.size === 1 ? '' : 's'} · {total} marks · {formatDuration(form.durationSeconds)}</p>
+          <div className="flex flex-wrap gap-2">
+            {saved && <Button tone="ghost" onClick={async () => { try { setPreview(await staffApi.preview(saved.id)); } catch (err) { toast.error(toPortalError(err).message); } }}><Eye size={15} /> Preview as a student</Button>}
+            <Button tone="ghost" busy={busy} onClick={save}>Save</Button>
+            {(!saved || saved.status === 'DRAFT') && <Button busy={busy} onClick={publish}>Save and publish</Button>}
+          </div>
+        </div>
+        {saved?.problems && saved.problems.length > 0 && saved.status === 'DRAFT' && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4" role="status">
+            <p className="text-sm font-semibold text-secondary">Before this can be published:</p>
+            <ul className="mt-1 list-disc pl-5 text-sm text-gray-700">{saved.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
+          </div>
+        )}
+        {saved?.problems?.length === 0 && saved.status === 'DRAFT' && <p className="mt-3 text-sm text-emerald-700">Ready to publish.</p>}
+      </Card>
+
+      {preview && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Preview">
+          <Card className="mx-auto max-w-2xl p-6">
+            <div className="flex items-center justify-between"><h3 className="text-lg font-bold">{preview.test.title}: what a student sees</h3><Button tone="ghost" onClick={() => setPreview(null)}>Close</Button></div>
+            {preview.sections.map(s => (
+              <div key={s.id} className="mt-4">
+                <p className="text-sm font-semibold text-gray-500">{s.title}</p>
+                {s.questions.map((q, i) => (
+                  <div key={q.id} className="mt-3 rounded-xl border border-gray-100 p-4">
+                    <p className="text-xs text-gray-500">Question {i + 1} · {TYPE_LABEL[q.type]} · +{q.marks}{q.negative ? ` / −${q.negative}` : ''}</p>
+                    <p className="mt-1 whitespace-pre-wrap">{q.body.prompt}</p>
+                    {q.body.snippet && <pre className="mt-2 overflow-x-auto rounded-xl bg-gray-900 p-3 text-sm text-gray-100"><code>{q.body.snippet}</code></pre>}
+                    {q.body.options && <ul className="mt-2 space-y-1 text-sm">{q.body.options.map(o => <li key={o.id} className="rounded-lg border border-gray-100 px-3 py-1.5">{o.text}</li>)}</ul>}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- running a test
+
+const BoardTable: React.FC<{ board: Board | null }> = ({ board }) => {
+  if (!board) return <Spinner />;
+  if (!board.released) return <p className="text-sm text-gray-500">{board.note}</p>;
+  return (
+    <>
+      {board.note && <p className="mb-2 text-xs text-gray-500">{board.note}</p>}
+      <table className="w-full text-sm">
+        <thead><tr className="text-left text-xs text-gray-500"><th className="py-1 font-medium">Rank</th><th className="py-1 font-medium">Student</th><th className="py-1 text-right font-medium">Score</th><th className="py-1 text-right font-medium">Percentile</th></tr></thead>
+        <tbody>{board.top.map((r, i) => <tr key={i} className="border-t border-gray-100"><td className="py-1.5">{r.rank}</td><td>{r.name}</td><td className="text-right">{r.score}{r.max != null ? ` / ${r.max}` : ''}</td><td className="text-right">{r.percentile}</td></tr>)}</tbody>
+      </table>
+    </>
+  );
+};
+
+const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: boolean; canGrade: boolean; onClose: () => void }> = ({ course, test: initial, canManage, canGrade, onClose }) => {
+  const toast = useToast();
+  const [test, setTest] = useState(initial);
+  const [rows, setRows] = useState<AttemptRow[] | null>(null);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [batchId, setBatchId] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const [t, a, b] = await Promise.all([staffApi.test(test.id), staffApi.attempts(test.id), staffApi.testBoard(test.id, batchId || undefined)]);
+      setTest(t); setRows(a); setBoard(b); setError('');
+    } catch (err) { setError(toPortalError(err).message); }
+  }, [test.id, batchId]);
+  useEffect(() => { load(); }, [load]);
+  // While students are sitting it, keep the picture fresh without anyone pressing refresh.
+  const live = (rows ?? []).some(r => r.status === 'IN_PROGRESS');
+  useEffect(() => {
+    if (!live || open) return;
+    const t = window.setInterval(load, 15_000);
+    return () => window.clearInterval(t);
+  }, [live, open, load]);
+
+  const action = async (name: 'close' | 'release' | 'unrelease' | 'unpublish', confirmText: string) => {
+    if (!window.confirm(confirmText)) return;
+    try { setTest(await staffApi.testAction(test.id, name)); toast.success('Done.'); load(); } catch (err) { toast.error(toPortalError(err).message); }
+  };
+
+  if (open) return <AttemptReview attemptId={open} canGrade={canGrade} canManage={canManage} onBack={() => { setOpen(null); load(); }} />;
+
+  return (
+    <div className="space-y-4">
+      <button onClick={onClose} className="inline-flex items-center gap-1 text-sm font-semibold text-primary"><ArrowLeft size={16} /> Back to tests</button>
+      <Card className="p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-bold text-secondary">{test.title} {statusChip(test)}</h3>
+            <p className="text-sm text-gray-500">{test.opensAt ? `Opens ${formatWhen(test.opensAt)} · ` : ''}{test.closesAt ? `closes ${formatWhen(test.closesAt)} · ` : ''}{formatDuration(test.durationSeconds)}</p>
+            <p className="mt-1 text-sm text-gray-600">{test.attempts} attempt{test.attempts === 1 ? '' : 's'} · {test.inProgress} in progress · {test.awaitingReview} waiting for marking</p>
+          </div>
+          {canManage && (
+            <div className="flex flex-wrap gap-2">
+              {test.status === 'PUBLISHED' && !test.closed && <Button tone="ghost" onClick={() => action('close', 'Close this test now? Anyone still sitting it is submitted with what they have saved.')}>Close now</Button>}
+              {test.closed && !test.resultsReleasedAt && test.policy !== 'PRACTICE' && <Button onClick={() => action('release', 'Release results and ranks to students now?')}>Release results</Button>}
+              {test.resultsReleasedAt && <Button tone="ghost" onClick={() => action('unrelease', 'Hide the results from students again?')}>Withdraw results</Button>}
+              {test.status === 'PUBLISHED' && test.attempts === 0 && <Button tone="ghost" onClick={() => action('unpublish', 'Move this test back to draft?')}>Back to draft</Button>}
+            </div>
+          )}
+        </div>
+      </Card>
+      {error && <ErrorNote onRetry={load}>{error}</ErrorNote>}
+
+      <Card className="p-5">
+        <h4 className="mb-2 font-bold text-secondary">Students</h4>
+        {!rows ? <Spinner /> : rows.length === 0 ? <p className="text-sm text-gray-500">Nobody has started yet.</p> : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-gray-500">
+                <th className="py-1 font-medium">Student</th><th className="py-1 font-medium">Status</th><th className="py-1 font-medium">Answered</th>
+                <th className="py-1 font-medium">Last save</th><th className="py-1 font-medium">Warnings</th><th className="py-1 text-right font-medium">Score</th><th /></tr></thead>
+              <tbody>
+                {rows.map(r => (
+                  <tr key={r.attemptId} className="border-t border-gray-100">
+                    <td className="py-2"><p className="font-medium text-secondary">{r.name}{r.voided ? ' (set aside)' : ''}</p><p className="text-xs text-gray-500">{r.batch || 'No batch'}{r.number > 1 ? ` · attempt ${r.number}` : ''}</p></td>
+                    <td>{r.status === 'IN_PROGRESS'
+                      ? <Chip tone={r.online ? 'green' : 'red'}>{r.online ? 'Online' : 'Not connected'}</Chip>
+                      : <Chip tone={r.status === 'GRADED' ? 'gray' : 'amber'}>{r.status === 'GRADED' ? 'Submitted' : r.toMark ? `${r.toMark} to mark` : 'Submitted'}</Chip>}</td>
+                    <td>{r.answered} / {r.questions}</td>
+                    <td className="text-gray-500">{r.lastSaveAt ? formatWhen(r.lastSaveAt) : '–'}</td>
+                    <td>{r.strikes}{r.flagged && <Chip tone="red" className="ml-2">Review</Chip>}</td>
+                    <td className="text-right font-semibold">{r.status === 'IN_PROGRESS' || r.score == null ? '–' : `${r.score} / ${r.maxScore}`}</td>
+                    <td className="text-right"><Button tone="ghost" onClick={() => setOpen(r.attemptId)}>Open</Button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {test.policy !== 'PRACTICE' && (
+        <Card className="p-5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+            <h4 className="font-bold text-secondary">Ranks {test.resultsReleasedAt ? '' : '(only you can see these until results are released)'}</h4>
+            <select aria-label="Batch" value={batchId} onChange={e => setBatchId(e.target.value)} className="rounded-xl border border-gray-200 px-3 py-1.5 text-sm">
+              <option value="">Whole course</option>{course.batches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
+          <BoardTable board={board} />
+        </Card>
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- the list
+
+const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: boolean }> = ({ course, canManage, canGrade }) => {
+  const toast = useToast();
+  const [series, setSeries] = useState<StaffSeries[] | null>(null);
+  const [error, setError] = useState('');
+  const [editing, setEditing] = useState<{ series: StaffSeries; test: StaffTest | null } | null>(null);
+  const [running, setRunning] = useState<StaffTest | null>(null);
+  const [newSeries, setNewSeries] = useState({ title: '', batchId: '' });
+  const [seriesBoard, setSeriesBoard] = useState<{ id: string; board: Board } | null>(null);
+
+  const load = useCallback(async () => {
+    try { setSeries(await staffApi.series(course.id)); setError(''); } catch (err) { setError(toPortalError(err).message); }
+  }, [course.id]);
+  useEffect(() => { load(); }, [load]);
+
+  if (editing) return <TestEditor course={course} series={editing.series} test={editing.test} onClose={() => { setEditing(null); load(); }} />;
+  if (running) return <TestRunner course={course} test={running} canManage={canManage} canGrade={canGrade} onClose={() => { setRunning(null); load(); }} />;
+  if (error) return <ErrorNote onRetry={load}>{error}</ErrorNote>;
+  if (!series) return <Spinner />;
+
+  const addSeries = async () => {
+    try {
+      await staffApi.saveSeries(null, { courseId: course.id, title: newSeries.title, batchId: newSeries.batchId || null, status: 'DRAFT' });
+      setNewSeries({ title: '', batchId: '' });
+      load();
+    } catch (err) { toast.error(toPortalError(err).message); }
+  };
+
+  return (
+    <div className="space-y-6">
+      {canManage && (
+        <Card className="flex flex-wrap items-end gap-3 p-4">
+          <label className="flex-1 min-w-52 text-sm"><span className="mb-1 block text-gray-500">New series</span>
+            <input className={field} placeholder="Weekly tests" value={newSeries.title} onChange={e => setNewSeries({ ...newSeries, title: e.target.value })} /></label>
+          <label className="text-sm"><span className="mb-1 block text-gray-500">For</span>
+            <select className={field} value={newSeries.batchId} onChange={e => setNewSeries({ ...newSeries, batchId: e.target.value })}>
+              <option value="">Every batch</option>{course.batches.map(b => <option key={b.id} value={b.id}>{b.name} only</option>)}
+            </select></label>
+          <Button disabled={!newSeries.title.trim()} onClick={addSeries}><Plus size={16} /> Add series</Button>
+        </Card>
+      )}
+
+      {series.length === 0 && <Empty title="No test series yet">A series is a group of tests, such as &ldquo;Weekly tests&rdquo; or &ldquo;Final exams&rdquo;.</Empty>}
+
+      {series.map(s => (
+        <section key={s.id} aria-labelledby={`ts-${s.id}`}>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+            <h3 id={`ts-${s.id}`} className="font-bold text-secondary">{s.title} <span className="text-sm font-normal text-gray-500">{s.batchId ? `· ${course.batches.find(b => b.id === s.batchId)?.name ?? 'one batch'} only` : '· every batch'}</span></h3>
+            <div className="flex gap-2">
+              <Button tone="ghost" onClick={async () => { try { setSeriesBoard({ id: s.id, board: await staffApi.seriesBoard(s.id) }); } catch (err) { toast.error(toPortalError(err).message); } }}>Series ranks</Button>
+              {canManage && <Button onClick={() => setEditing({ series: s, test: null })}><Plus size={16} /> New test</Button>}
+            </div>
+          </div>
+          {seriesBoard?.id === s.id && <Card className="mb-3 p-5"><div className="mb-2 flex justify-between"><h4 className="font-bold">Series ranks</h4><button className="text-sm text-gray-500" onClick={() => setSeriesBoard(null)}>Hide</button></div><BoardTable board={seriesBoard.board} /></Card>}
+          {s.tests.length === 0 ? <Empty title="No tests in this series yet" /> : (
+            <Card className="divide-y divide-gray-100">
+              {s.tests.map(t => (
+                <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-secondary">{t.title}</p>
+                    <p className="text-xs text-gray-500">
+                      {KIND_LABEL[t.kind]} · {t.policy.toLowerCase()} · {formatDuration(t.durationSeconds)}
+                      {t.closesAt ? ` · closes ${formatWhen(t.closesAt)}` : ''} · {t.attempts} attempt{t.attempts === 1 ? '' : 's'}
+                      {t.inProgress ? ` · ${t.inProgress} sitting now` : ''}{t.awaitingReview ? ` · ${t.awaitingReview} to mark` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {statusChip(t)}
+                    {canManage && <Button tone="ghost" onClick={async () => { try { setEditing({ series: s, test: await staffApi.test(t.id) }); } catch (err) { toast.error(toPortalError(err).message); } }}>Edit</Button>}
+                    {t.status !== 'DRAFT' && <Button tone="dark" onClick={() => setRunning(t)}>{t.closed ? 'Results' : 'Monitor'}</Button>}
+                  </div>
+                </div>
+              ))}
+            </Card>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+};
+
+export default TestsPanel;

@@ -1,0 +1,184 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { AnswerKey, toPortalError } from '../../../portal/api';
+import { AttemptReview as Review, ReviewQuestion, staffApi } from '../../../portal/staffApi';
+import { Button, Card, Chip, ErrorNote, Spinner, TYPE_LABEL, formatWhen, GRADING_LABEL } from '../../../portal/ui';
+import { useToast } from '../../../lib/toast';
+
+const field = 'rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
+
+const optionText = (q: ReviewQuestion, ids?: string[] | null) => (ids ?? []).map(id => q.body.options?.find(o => o.id === id)?.text ?? id).join(', ');
+const answerOf = (q: ReviewQuestion) => q.response?.selected?.length ? optionText(q, q.response.selected) : q.response?.value ?? q.response?.text ?? '';
+const keyOf = (q: ReviewQuestion) => {
+  const k = q.key;
+  if (!k) return '';
+  if (k.correct?.length) return optionText(q, k.correct);
+  if (k.value != null) return `${k.value}${k.tolerance ? ` (±${k.tolerance})` : ''}`;
+  return (k.accepted ?? []).join('  or  ');
+};
+
+const EVENT_LABEL: Record<string, string> = {
+  VISIBILITY_HIDDEN: 'Left the page', FULLSCREEN_EXIT: 'Left fullscreen', WINDOW_BLUR: 'Window lost focus',
+  CLIPBOARD_BLOCKED: 'Copy or paste blocked', CONFLICTING_SESSION: 'Continued on another tab or device',
+  RECONNECT: 'Came back after a break', OFFLINE: 'Connection lost',
+};
+
+/** One question's marking row. A marker gives marks and a comment; a wrong key can be corrected for everyone. */
+const MarkRow: React.FC<{ q: ReviewQuestion; n: number; attemptId: string; testId: string; canGrade: boolean; onDone: () => void }> = ({ q, n, attemptId, testId, canGrade, onDone }) => {
+  const toast = useToast();
+  const [marks, setMarks] = useState(q.awarded != null && q.grading !== 'NEEDS_REVIEW' ? String(q.awarded) : '');
+  const [feedback, setFeedback] = useState(q.feedback ?? '');
+  const [busy, setBusy] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  const [newCorrect, setNewCorrect] = useState<string[]>(q.key?.correct ?? []);
+  const [newValue, setNewValue] = useState(q.key?.value != null ? String(q.key.value) : '');
+  const [newAccepted, setNewAccepted] = useState((q.key?.accepted ?? []).join('\n'));
+  const [reason, setReason] = useState('');
+  const pending = q.grading === 'NEEDS_REVIEW';
+  const choice = q.type === 'SINGLE_CHOICE' || q.type === 'MULTIPLE_CHOICE';
+  const auto = choice || q.type === 'NUMERIC' || q.type === 'SHORT_ANSWER' || q.type === 'OUTPUT_PREDICTION';
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await staffApi.mark(attemptId, q.id, Number(marks), feedback, pending ? undefined : 'Mark changed on review');
+      toast.success('Marks saved.');
+      onDone();
+    } catch (err) { toast.error(toPortalError(err).message); } finally { setBusy(false); }
+  };
+
+  const regrade = async () => {
+    setBusy(true);
+    try {
+      const key: AnswerKey = { ...(q.key ?? {}), correct: choice ? newCorrect : null, value: q.type === 'NUMERIC' ? Number(newValue) : null,
+        accepted: q.type === 'SHORT_ANSWER' || q.type === 'OUTPUT_PREDICTION' ? (q.type === 'OUTPUT_PREDICTION' ? [newAccepted] : newAccepted.split('\n').filter(Boolean)) : null };
+      const r = await staffApi.regrade(testId, q.id, key, reason);
+      toast.success(`Key corrected. ${r.scoresChanged} score${r.scoresChanged === 1 ? '' : 's'} changed.`);
+      setFixing(false);
+      onDone();
+    } catch (err) { toast.error(toPortalError(err).message); } finally { setBusy(false); }
+  };
+
+  return (
+    <Card className={`p-5 ${pending ? 'border-amber-300' : ''}`}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-xs text-gray-500">Question {n} · {TYPE_LABEL[q.type]} · {q.topic || 'No topic'}</p>
+        <div className="flex items-center gap-2">
+          {pending && <Chip tone="amber">Needs marking</Chip>}
+          {q.grading === 'REVIEWED' && <Chip tone="blue">Marked by hand</Chip>}
+          <span className="text-sm font-bold">{q.awarded == null || pending ? '–' : q.awarded} / {q.marks}</span>
+        </div>
+      </div>
+      <p className="mt-2 whitespace-pre-wrap text-secondary">{q.body.prompt}</p>
+      {q.body.snippet && <pre className="mt-2 overflow-x-auto rounded-xl bg-gray-900 p-3 text-sm text-gray-100"><code>{q.body.snippet}</code></pre>}
+      <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+        <div className="rounded-xl bg-gray-50 p-3"><dt className="text-xs text-gray-500">Student&apos;s answer</dt><dd className="whitespace-pre-wrap font-medium">{answerOf(q) || '— not answered —'}</dd></div>
+        <div className="rounded-xl bg-emerald-50 p-3"><dt className="text-xs text-emerald-700">{auto ? 'Answer key' : 'Marking guide'}</dt>
+          <dd className="whitespace-pre-wrap font-medium">{auto ? (keyOf(q) || '—') : (q.key?.rubric || q.key?.explanation || '—')}</dd></div>
+      </dl>
+      {canGrade && (
+        <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-gray-100 pt-4">
+          <label className="text-sm"><span className="mb-1 block text-gray-500">Marks (max {q.marks})</span>
+            <input type="number" step="0.5" min={-q.negative} max={q.marks} value={marks} onChange={e => setMarks(e.target.value)} className={`${field} w-28`} /></label>
+          <label className="flex-1 min-w-52 text-sm"><span className="mb-1 block text-gray-500">Comment for the student</span>
+            <input value={feedback} onChange={e => setFeedback(e.target.value)} className={`${field} w-full`} /></label>
+          <Button busy={busy} disabled={marks === '' || isNaN(Number(marks))} onClick={save}>{pending ? 'Save marks' : 'Change marks'}</Button>
+          {auto && <Button tone="ghost" onClick={() => setFixing(f => !f)}>The key is wrong</Button>}
+        </div>
+      )}
+      {fixing && (
+        <div className="mt-4 space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <p className="text-sm font-semibold text-secondary">Correct the key for everyone who sat this test</p>
+          <p className="text-xs text-gray-600">Every attempt is re-marked. Each changed score is recorded with your reason and shown to the student.</p>
+          {choice && <div className="space-y-1">{q.body.options?.map(o => (
+            <label key={o.id} className="flex items-center gap-2 text-sm">
+              <input type={q.type === 'SINGLE_CHOICE' ? 'radio' : 'checkbox'} name={`fix-${q.id}`} checked={newCorrect.includes(o.id)} className="accent-[#FF6A00]"
+                onChange={() => setNewCorrect(q.type === 'SINGLE_CHOICE' ? [o.id] : newCorrect.includes(o.id) ? newCorrect.filter(c => c !== o.id) : [...newCorrect, o.id])} />
+              {o.text}</label>))}</div>}
+          {q.type === 'NUMERIC' && <input type="number" step="any" value={newValue} onChange={e => setNewValue(e.target.value)} className={field} aria-label="Correct number" />}
+          {(q.type === 'SHORT_ANSWER' || q.type === 'OUTPUT_PREDICTION') && <textarea rows={3} value={newAccepted} onChange={e => setNewAccepted(e.target.value)} className={`${field} w-full font-mono`} aria-label="Accepted answers" />}
+          <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Reason (required, shown to students)" className={`${field} w-full`} />
+          <Button busy={busy} disabled={!reason.trim()} onClick={regrade}>Correct the key and re-mark</Button>
+        </div>
+      )}
+    </Card>
+  );
+};
+
+const AttemptReview: React.FC<{ attemptId: string; canGrade: boolean; canManage: boolean; onBack: () => void }> = ({ attemptId, canGrade, canManage, onBack }) => {
+  const toast = useToast();
+  const [r, setR] = useState<Review | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try { setR(await staffApi.attempt(attemptId)); setError(''); } catch (err) { setError(toPortalError(err).message); }
+  }, [attemptId]);
+  useEffect(() => { load(); }, [load]);
+
+  const act = async (label: string, run: (reason: string) => Promise<unknown>) => {
+    const reason = window.prompt(`${label}\n\nReason (kept in the audit trail):`);
+    if (!reason?.trim()) return;
+    try { await run(reason.trim()); toast.success('Done.'); load(); } catch (err) { toast.error(toPortalError(err).message); }
+  };
+
+  if (error) return <ErrorNote onRetry={load}>{error}</ErrorNote>;
+  if (!r) return <Spinner />;
+  const running = r.status === 'IN_PROGRESS';
+
+  return (
+    <div className="space-y-4">
+      <button onClick={onBack} className="inline-flex items-center gap-1 text-sm font-semibold text-primary"><ArrowLeft size={16} /> Back</button>
+      <Card className="p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-bold text-secondary">{r.student}</h3>
+            <p className="text-sm text-gray-500">{r.test} · started {formatWhen(r.startedAt)}{r.submittedAt ? ` · submitted ${formatWhen(r.submittedAt)}` : ''}{r.receiptId ? ` · ${r.receiptId}` : ''}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone={r.status === 'GRADED' ? 'green' : 'amber'}>{running ? 'In progress' : GRADING_LABEL[r.status] ?? r.status}</Chip>
+            {r.flagged && <Chip tone="red">Flagged for review</Chip>}
+            {r.voided && <Chip tone="gray">Set aside</Chip>}
+            {r.score != null && !running && <span className="text-lg font-bold">{r.score} / {r.maxScore} ({r.percent}%)</span>}
+          </div>
+        </div>
+        {canManage && (
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
+            {running && <Button tone="ghost" onClick={() => { const m = window.prompt('Extra minutes for this student:', '10'); const n = Number(m); if (!n || n <= 0) return; act(`Give ${n} extra minutes`, reason => staffApi.extend(attemptId, Math.round(n * 60), reason)); }}>Give extra time</Button>}
+            {running && <Button tone="ghost" onClick={() => act('Let the student carry on from another device without a warning', reason => staffApi.recover(attemptId, reason))}>Recover attempt</Button>}
+            {!r.voided && <Button tone="ghost" onClick={() => act('Set this attempt aside so the student can sit the test again', reason => staffApi.voidAttempt(attemptId, reason))}>Set aside and allow a retake</Button>}
+          </div>
+        )}
+      </Card>
+
+      {r.events.length > 0 && (
+        <Card className="p-5">
+          <h4 className="font-bold text-secondary">What happened during the attempt</h4>
+          <p className="text-xs text-gray-500">Warnings: {r.strikes}. Lost focus and connection drops are listed but never counted as warnings.</p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {r.events.map((e, i) => (
+              <li key={i} className="flex flex-wrap gap-x-2">
+                <span className="text-gray-500">{formatWhen(e.at)}</span>
+                <span className={e.category === 'INTEGRITY' ? 'font-semibold text-red-700' : 'text-gray-700'}>{e.type.split('+').map(t => EVENT_LABEL[t] ?? t).join(' + ')}</span>
+                {e.durationMs ? <span className="text-gray-500">for {Math.round(e.durationMs / 1000)}s</span> : null}
+                {e.merged > 1 && <span className="text-gray-400">({e.merged} browser events, one incident)</span>}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {r.history.length > 0 && (
+        <Card className="p-5">
+          <h4 className="font-bold text-secondary">Score history</h4>
+          <ul className="mt-2 space-y-1 text-sm">
+            {r.history.map((h, i) => <li key={i}>{formatWhen(h.at)}: {h.oldScore ?? '–'} → {h.newScore ?? '–'}{h.by ? ` by ${h.by}` : ''}{h.reason ? `. ${h.reason}` : ''}</li>)}
+          </ul>
+        </Card>
+      )}
+
+      {running ? <ErrorNote>The student is still sitting this test. Answers appear here after it is submitted.</ErrorNote>
+        : r.questions.map((q, i) => <MarkRow key={`${q.id}-${q.awarded}-${q.grading}`} q={q} n={i + 1} attemptId={attemptId} testId={r.testId} canGrade={canGrade} onDone={load} />)}
+    </div>
+  );
+};
+
+export default AttemptReview;

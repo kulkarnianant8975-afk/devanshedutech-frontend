@@ -27,6 +27,7 @@ import {
   UserPlus,
   History,
   Star,
+  ClipboardCheck,
 } from 'lucide-react';
 import { authService } from '../services/api';
 import { UserResponseDTO as User } from '../dtos';
@@ -55,6 +56,8 @@ import AdminReviews from '../components/admin/AdminReviews';
 import AdminScripts from '../components/admin/AdminScripts';
 import LeadDrawer from '../components/admin/LeadDrawer';
 import AdminInbox from '../components/admin/AdminInbox';
+import AdminAssessments from '../components/admin/AdminAssessments';
+import { portalEnabledAtBuild } from '../portal/api';
 
 /** Initials for the avatar, so a missing photo needs no network request. */
 const initialsOf = (name: string) =>
@@ -246,6 +249,7 @@ const Admin = () => {
     { id: 'activity',        label: 'Follow-up log',   icon: History,         show: canAny(user, 'LEAD_VIEW_ALL', 'LEAD_VIEW_OWN') },
     { id: 'broadcasts',      label: 'Broadcasts',      icon: Megaphone,       show: can(user, 'LEAD_VIEW_ALL') },
     { id: 'batches',         label: 'Batches',         icon: CalendarRange,   show: can(user, 'LEAD_VIEW_ALL') || can(user, 'LEAD_VIEW_OWN') },
+    { id: 'tests',           label: 'Tests',           icon: ClipboardCheck,  show: portalEnabledAtBuild && can(user, 'ASSESSMENT_VIEW') },
     { id: 'courses',         label: 'Manage Courses',  icon: BookOpen,        show: can(user, 'CONTENT_MANAGE') },
     { id: 'hiring',          label: 'Hiring Posts',    icon: Briefcase,       show: can(user, 'CONTENT_MANAGE') },
     { id: 'mentors',         label: 'Mentors',         icon: Users,           show: can(user, 'CONTENT_MANAGE') },
@@ -412,6 +416,7 @@ const Admin = () => {
             {currentTab === 'activity' && <AdminActivity currentUser={user} />}
             {currentTab === 'broadcasts' && <AdminBroadcasts currentUser={user} />}
             {currentTab === 'batches' && <AdminBatches currentUser={user} />}
+            {currentTab === 'tests' && <AdminAssessments />}
             {currentTab === 'schedule' && <AdminSchedule currentUser={user} />}
             {currentTab === 'demo_fees' && <AdminPaidDemos currentUser={user} onOpenLead={setNotifiedLeadId} />}
             {currentTab === 'media' && <AdminMedia currentUser={user} />}
