@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Eye, Plus, Trash2 } from 'lucide-react';
 import { Board, toPortalError } from '../../../portal/api';
 import {
-  AttemptRow, BankQuestion, ConfigSection, StaffCourse, StaffSeries, StaffTest, TestInput, emptyConfig, fromLocalInput, staffApi, toLocalInput,
+  AttemptRow, BankQuestion, ConfigSection, ContentPack, StaffCourse, StaffSeries, StaffTest, TestInput, emptyConfig, fromLocalInput, staffApi, toLocalInput,
 } from '../../../portal/staffApi';
 import { Button, Card, Chip, Empty, ErrorNote, Spinner, KIND_LABEL, TYPE_LABEL, formatDuration, formatWhen } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
@@ -331,29 +331,29 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
   const [running, setRunning] = useState<StaffTest | null>(null);
   const [newSeries, setNewSeries] = useState({ title: '', batchId: '' });
   const [seriesBoard, setSeriesBoard] = useState<{ id: string; board: Board } | null>(null);
-  const [sample, setSample] = useState<'NONE' | 'SHOWN' | 'HIDDEN' | null>(null);
-  const [sampleBusy, setSampleBusy] = useState(false);
+  const [packs, setPacks] = useState<ContentPack[]>([]);
+  const [packBusy, setPackBusy] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const [list, s] = await Promise.all([staffApi.series(course.id), staffApi.sampleState(course.id).catch(() => null)]);
-      setSeries(list); setSample(s?.state ?? null); setError('');
+      const [list, p] = await Promise.all([staffApi.series(course.id), staffApi.packs(course.id).catch(() => [])]);
+      setSeries(list); setPacks(p); setError('');
     } catch (err) { setError(toPortalError(err).message); }
   }, [course.id]);
 
-  const addSample = async () => {
-    setSampleBusy(true);
+  const addPack = async (pack: ContentPack) => {
+    setPackBusy(pack.id);
     try {
-      const r = await staffApi.addSample(course.id);
-      toast.success(r.tests.length ? `Added: ${r.tests.join(', ')}.` : 'The sample tests are shown again.');
+      const r = await staffApi.addPack(course.id, pack.id);
+      toast.success(`${pack.title}: ${r.result.join('; ')}`);
       load();
-    } catch (err) { toast.error(toPortalError(err).message); } finally { setSampleBusy(false); }
+    } catch (err) { toast.error(toPortalError(err).message); } finally { setPackBusy(''); }
   };
-  const hideSample = async () => {
-    if (!window.confirm('Hide the sample tests from students? Nothing is deleted; you can show them again.')) return;
-    setSampleBusy(true);
-    try { await staffApi.hideSample(course.id); toast.success('The sample tests are hidden from students.'); load(); }
-    catch (err) { toast.error(toPortalError(err).message); } finally { setSampleBusy(false); }
+  const hidePack = async (pack: ContentPack) => {
+    if (!window.confirm(`Hide "${pack.title}" from students? Nothing is deleted; you can show it again.`)) return;
+    setPackBusy(pack.id);
+    try { await staffApi.hidePack(course.id, pack.id); toast.success(`${pack.title} is hidden from students.`); load(); }
+    catch (err) { toast.error(toPortalError(err).message); } finally { setPackBusy(''); }
   };
   useEffect(() => { load(); }, [load]);
 
@@ -372,21 +372,26 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
 
   return (
     <div className="space-y-6">
-      {canManage && sample && sample !== 'SHOWN' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4">
-          <div className="min-w-0">
-            <p className="font-semibold text-secondary">Want to see how it looks for a student?</p>
-            <p className="text-sm text-gray-700">Add a small set of sample tests to {course.name}: a practice set, a short quiz with one written answer to mark, and a coding lab. They never count for ranks and you can hide them again.</p>
-          </div>
-          <Button busy={sampleBusy} onClick={addSample}>{sample === 'HIDDEN' ? 'Show the sample tests again' : 'Add sample tests'}</Button>
-        </div>
+      {canManage && packs.some(p => p.state !== 'SHOWN') && (
+        <section aria-labelledby="packs-title" className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
+          <h3 id="packs-title" className="font-semibold text-secondary">Ready-made practice for {course.name}</h3>
+          <p className="text-sm text-gray-700">Added with one press, never counted for ranks, and you can hide it again. Lab questions are checked as they are added, so it can take a minute.</p>
+          <ul className="mt-3 space-y-3">
+            {packs.filter(p => p.state !== 'SHOWN').map(p => (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3">
+                <div className="min-w-0 flex-1"><p className="font-semibold text-secondary">{p.title}</p><p className="text-sm text-gray-600">{p.about}</p></div>
+                <Button busy={packBusy === p.id} disabled={!!packBusy} onClick={() => addPack(p)}>{p.state === 'HIDDEN' ? 'Show again' : 'Add to this course'}</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-      {canManage && sample === 'SHOWN' && (
-        <p className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
-          This course has the sample tests. Students enrolled in it can see them.
-          <button type="button" onClick={hideSample} disabled={sampleBusy} className="font-semibold text-primary underline">Hide them from students</button>
+      {canManage && packs.filter(p => p.state === 'SHOWN').map(p => (
+        <p key={p.id} className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
+          This course has &ldquo;{p.title}&rdquo;. Students enrolled in it can see it.
+          <button type="button" onClick={() => hidePack(p)} disabled={!!packBusy} className="font-semibold text-primary underline">Hide it from students</button>
         </p>
-      )}
+      ))}
       {canManage && (
         <Card className="flex flex-wrap items-end gap-3 p-4">
           <label className="flex-1 min-w-52 text-sm"><span className="mb-1 block text-gray-500">New series</span>
