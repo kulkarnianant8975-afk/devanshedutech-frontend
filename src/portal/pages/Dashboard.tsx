@@ -22,6 +22,31 @@ const TestRow: React.FC<{ t: TestCard }> = ({ t }) => (
   </Link>
 );
 
+/** The daily tests and assignments still to hand in, soonest first. Hidden when there are none. */
+const WorkToDo: React.FC = () => {
+  const { data } = useQuery({ queryKey: ['portal', 'work'], queryFn: portalApi.workList, staleTime: 30_000 });
+  const todo = (data?.items ?? []).filter(i => ['TODO', 'OVERDUE', 'REDO'].includes(i.state)).sort((a, b) => Number(b.state === 'REDO') - Number(a.state === 'REDO') || a.dueAt.localeCompare(b.dueAt));
+  if (todo.length === 0) return null;
+  return (
+    <Card className="p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-bold text-secondary">To hand in ({todo.length})</h2>
+        <Link to="/portal/work" className="text-sm font-semibold text-primary underline">All my work</Link>
+      </div>
+      <ul className="mt-2 divide-y divide-gray-100">
+        {todo.slice(0, 4).map(w => (
+          <li key={w.id}>
+            <Link to={`/portal/work/${w.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span><span className="font-semibold text-secondary">{w.title}</span> <span className="text-xs text-gray-500">{w.kind === 'DAILY' ? 'Daily test' : 'Assignment'}</span></span>
+              <Chip tone={w.state === 'OVERDUE' ? 'red' : w.state === 'REDO' ? 'amber' : 'orange'}>{w.state === 'OVERDUE' ? 'Late: hand it in now' : w.state === 'REDO' ? 'Do it again' : `Due ${formatWhen(w.dueAt)}`}</Chip>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+};
+
 const Dashboard: React.FC = () => {
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['portal', 'dashboard'], queryFn: portalApi.dashboard, staleTime: 15_000 });
   if (isLoading) return <Spinner />;
@@ -38,6 +63,7 @@ const Dashboard: React.FC = () => {
       </div>
 
       <Notices />
+      <WorkToDo />
 
       <Link to="/portal/practice" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-secondary p-5 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
         <span>

@@ -244,6 +244,22 @@ export interface PracticeProblem {
   history: { at: string; verdict: string; passed: number; total: number; language?: string | null }[];
 }
 
+export type WorkState = 'TODO' | 'OVERDUE' | 'MISSED' | 'SUBMITTED' | 'CHECKED' | 'REDO';
+export interface WorkItem {
+  id: string; kind: 'DAILY' | 'ASSIGNMENT'; title: string; course: string; dueAt: string; maxMarks: number; state: WorkState; canSubmit: boolean;
+  late: boolean; submittedAt?: string | null; marks?: number | null; closed: boolean;
+}
+export interface WorkCounts { total: number; todo: number; waiting: number; checked: number; missed: number; }
+export interface WorkList { items: WorkItem[]; daily: WorkCounts; assignment: WorkCounts; serverNow: string; }
+export interface WorkDetail extends WorkItem {
+  instructions: string; link?: string | null; attachmentName?: string | null; attachmentSize?: number | null;
+  allowText: boolean; allowLink: boolean; allowFile: boolean; acceptLate: boolean; maxFileMb: number; serverNow: string;
+  submission?: {
+    text?: string | null; link?: string | null; fileName?: string | null; fileSize?: number | null; submittedAt: string; late: boolean;
+    status: 'SUBMITTED' | 'CHECKED' | 'REDO'; marks?: number | null; feedback?: string | null; checkedAt?: string | null; times: number;
+  } | null;
+}
+
 export interface Rankings {
   courseId: string; name: string; overall: Board; overallBatch?: Board | null;
   series: { id: string; title: string; course: Board; batch?: Board | null }[];
@@ -315,6 +331,23 @@ export const portalApi = {
     http.post<{ questionId: string; hint?: string | null }>(`/portal/attempts/${attemptId}/questions/${questionId}/hint`, {}, lease(leaseId)).then(r => r.data),
   askReview: (attemptId: string, questionId: string | null, message: string) =>
     http.post<{ id: string; status: string }>(`/portal/attempts/${attemptId}/reviews`, { questionId, message }).then(r => r.data),
+
+  workList: () => http.get<WorkList>('/portal/work').then(r => r.data),
+  workOne: (id: string) => http.get<WorkDetail>(`/portal/work/${id}`).then(r => r.data),
+  /** Sent as a form, because it may carry a file. A large file on a slow line needs time. */
+  workSubmit: (id: string, body: { text?: string; link?: string; file?: File | null; keepFile?: boolean }, onProgress?: (percent: number) => void) => {
+    const form = new FormData();
+    if (body.text) form.append('text', body.text);
+    if (body.link) form.append('link', body.link);
+    if (body.file) form.append('file', body.file);
+    form.append('keepFile', String(!!body.keepFile));
+    return http.post<WorkDetail>(`/portal/work/${id}/submit`, form, {
+      timeout: 300000, onUploadProgress: e => { if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100)); },
+    }).then(r => r.data);
+  },
+  /** Addresses of downloads. The browser fetches them itself, with the student's own session. */
+  workFileUrl: (id: string) => `${http.defaults.baseURL}/portal/work/${id}/file`,
+  workAttachmentUrl: (id: string) => `${http.defaults.baseURL}/portal/work/${id}/attachment`,
 
   practiceHome: () => http.get<PracticeHome>('/portal/practice').then(r => r.data),
   practiceTrack: (track: string) => http.get<PracticeTrack>(`/portal/practice/${track}`).then(r => r.data),

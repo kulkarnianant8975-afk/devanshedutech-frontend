@@ -58,24 +58,63 @@ const DatasetsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({ 
       {adding && (
         <Card className="space-y-4 p-6">
           <div className="flex items-center justify-between"><h3 className="text-lg font-bold text-secondary">New dataset</h3><Button tone="ghost" onClick={() => setAdding(false)}>Cancel</Button></div>
-          <p className="text-sm text-gray-600">Upload one CSV with a header row and the answer column included. It is split, the same way every time, into training rows students can see and test rows whose answers stay here for scoring.</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-sm"><span className="mb-1 block text-gray-500">CSV file (up to 3 MB)</span><input type="file" accept=".csv,text/csv" onChange={e => readFile(e.target.files?.[0])} className="block w-full text-sm" /></label>
-            <label className="text-sm"><span className="mb-1 block text-gray-500">Name</span><input className={field} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
-            <label className="text-sm sm:col-span-2"><span className="mb-1 block text-gray-500">What the data is about (students read this)</span><input className={field} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
-            <label className="text-sm"><span className="mb-1 block text-gray-500">Kind of task</span>
-              <select className={field} value={form.task} onChange={e => setForm({ ...form, task: e.target.value })}>
-                <option value="classification">Classification: predict a category</option><option value="regression">Regression: predict a number</option><option value="clustering">Clustering: no answer column, marked by hand</option>
-              </select></label>
-            {form.task !== 'clustering' && <label className="text-sm"><span className="mb-1 block text-gray-500">Answer column students predict</span>
-              <select className={field} value={form.targetColumn} onChange={e => setForm({ ...form, targetColumn: e.target.value })}><option value="">Choose…</option>{columns.map(c => <option key={c}>{c}</option>)}</select></label>}
-            <label className="text-sm"><span className="mb-1 block text-gray-500">Row id column</span>
-              <select className={field} value={form.idColumn} onChange={e => setForm({ ...form, idColumn: e.target.value })}><option value="">None: number the rows for me</option>{columns.map(c => <option key={c}>{c}</option>)}</select></label>
-            {form.task !== 'clustering' && <label className="text-sm"><span className="mb-1 block text-gray-500">Share held back for scoring</span>
-              <select className={field} value={form.testFraction} onChange={e => setForm({ ...form, testFraction: Number(e.target.value) })}><option value={0.2}>20%</option><option value={0.25}>25%</option><option value={0.3}>30%</option></select></label>}
+          <div className="rounded-xl bg-sky-50 p-4 text-sm text-gray-800">
+            <p className="font-semibold text-secondary">What is this for?</p>
+            <p>A dataset is a spreadsheet of data for a <strong>data science project</strong>, where students build a model that predicts one column from the others
+              (for example: predict <em>rent</em> from area and locality). You upload the full sheet <strong>with</strong> the answers; the portal hides the answers of some rows and scores students on those.
+              You only need this tab for data science questions, not for ordinary tests or assignments.</p>
+          </div>
+          <div className="space-y-5">
+            <div>
+              <label htmlFor="ds-file" className="block text-sm font-semibold text-secondary">1. The data file</label>
+              <p className="mb-1.5 text-xs text-gray-500">A CSV file (in Excel: File → Save As → CSV), up to 3 MB. The first row must be the column names, and the column to predict must be in it.</p>
+              <input id="ds-file" type="file" accept=".csv,text/csv" onChange={e => readFile(e.target.files?.[0])} className="block w-full text-sm" />
+              {columns.length > 0 && <p className="mt-1 text-xs text-emerald-700">Read {columns.length} columns: {columns.join(', ')}</p>}
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="ds-name" className="block text-sm font-semibold text-secondary">2. Name</label>
+                <p className="mb-1.5 text-xs text-gray-500">A short name you and the students will recognise. Example: House rent in Pune</p>
+                <input id="ds-name" className={field} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+              </div>
+              <div>
+                <label htmlFor="ds-about" className="block text-sm font-semibold text-secondary">3. What the data is about</label>
+                <p className="mb-1.5 text-xs text-gray-500">One line students read first. Example: 500 flats in four localities, with their monthly rent.</p>
+                <input id="ds-about" className={field} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+              </div>
+              <div>
+                <label htmlFor="ds-task" className="block text-sm font-semibold text-secondary">4. What do students predict?</label>
+                <p className="mb-1.5 text-xs text-gray-500">A category is a word or yes/no (will the customer leave?). A number is an amount (what is the rent?).</p>
+                <select id="ds-task" className={field} value={form.task} onChange={e => setForm({ ...form, task: e.target.value })}>
+                  <option value="classification">A category (yes/no, a type, a grade)</option><option value="regression">A number (price, marks, rent)</option><option value="clustering">Nothing: they group the rows, and I mark by hand</option>
+                </select>
+              </div>
+              {form.task !== 'clustering' && (
+                <div>
+                  <label htmlFor="ds-target" className="block text-sm font-semibold text-secondary">5. Which column is the answer?</label>
+                  <p className="mb-1.5 text-xs text-gray-500">{columns.length ? 'The column students must predict. It is hidden from them for the scoring rows.' : 'Choose the file first; its columns will appear here.'}</p>
+                  <select id="ds-target" className={field} value={form.targetColumn} onChange={e => setForm({ ...form, targetColumn: e.target.value })} disabled={columns.length === 0}>
+                    <option value="">Choose…</option>{columns.map(c => <option key={c}>{c}</option>)}</select>
+                </div>
+              )}
+              <div>
+                <label htmlFor="ds-id" className="block text-sm font-semibold text-secondary">6. Which column numbers the rows?</label>
+                <p className="mb-1.5 text-xs text-gray-500">A column like id or roll_no that is different on every row. If the file has none, leave this and the portal numbers the rows itself.</p>
+                <select id="ds-id" className={field} value={form.idColumn} onChange={e => setForm({ ...form, idColumn: e.target.value })}>
+                  <option value="">The file has none: number the rows for me</option>{columns.map(c => <option key={c}>{c}</option>)}</select>
+              </div>
+              {form.task !== 'clustering' && (
+                <div>
+                  <label htmlFor="ds-share" className="block text-sm font-semibold text-secondary">7. How much to keep hidden for scoring?</label>
+                  <p className="mb-1.5 text-xs text-gray-500">These rows are used only to score students. 25% is the usual choice; leave it if unsure.</p>
+                  <select id="ds-share" className={field} value={form.testFraction} onChange={e => setForm({ ...form, testFraction: Number(e.target.value) })}><option value={0.2}>20%</option><option value={0.25}>25% (usual)</option><option value={0.3}>30%</option></select>
+                </div>
+              )}
+            </div>
           </div>
           {columns.length > 0 && (
-            <div><p className="mb-1 text-sm text-gray-500">What each column means (shown to students as the data dictionary)</p>
+            <div><p className="text-sm font-semibold text-secondary">8. What each column means (optional)</p>
+              <p className="mb-1.5 text-xs text-gray-500">A few words per column, shown to students next to the data. Example for area_sqft: Carpet area in square feet.</p>
               <div className="grid gap-2 sm:grid-cols-2">{columns.map(c => (
                 <label key={c} className="flex items-center gap-2 text-sm"><span className="w-36 shrink-0 truncate font-mono text-xs">{c}</span>
                   <input className={field} value={meanings[c] ?? ''} onChange={e => setMeanings({ ...meanings, [c]: e.target.value })} /></label>))}</div></div>

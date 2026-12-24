@@ -9,6 +9,7 @@ import QuestionsPanel from './assessments/QuestionsPanel';
 import StudentsPanel from './assessments/StudentsPanel';
 import MarkingPanel from './assessments/MarkingPanel';
 import DatasetsPanel from './assessments/DatasetsPanel';
+import WorkPanel from './assessments/WorkPanel';
 
 /**
  * Tests: where staff build, run and mark assessments for the student portal.
@@ -16,7 +17,7 @@ import DatasetsPanel from './assessments/DatasetsPanel';
  * Everything is per course. An instructor sees only the courses assigned to them; the server
  * decides that, this screen only reflects it.
  */
-type Tab = 'tests' | 'questions' | 'datasets' | 'students' | 'marking';
+type Tab = 'tests' | 'work' | 'questions' | 'datasets' | 'students' | 'marking';
 
 const AdminAssessments: React.FC = () => {
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -44,6 +45,7 @@ const AdminAssessments: React.FC = () => {
   const course = overview.courses.find(c => c.id === courseId);
   const tabs: { id: Tab; label: string; show: boolean }[] = [
     { id: 'tests', label: 'Tests', show: true },
+    { id: 'work', label: 'Daily tests & assignments', show: true },
     { id: 'questions', label: 'Question bank', show: true },
     { id: 'datasets', label: 'Datasets', show: true },
     { id: 'students', label: 'Students', show: true },
@@ -97,6 +99,7 @@ const AdminAssessments: React.FC = () => {
             ))}
           </div>
           {course && tab === 'tests' && <TestsPanel key={course.id} course={course} canManage={overview.canManage} canGrade={overview.canGrade} />}
+          {course && tab === 'work' && <WorkPanel key={course.id} course={course} canManage={overview.canManage} canGrade={overview.canGrade} />}
           {course && tab === 'questions' && <QuestionsPanel key={course.id} course={course} canManage={overview.canManage} runnable={overview.runner.available ? overview.runner.languages : []} />}
           {course && tab === 'datasets' && <DatasetsPanel key={course.id} course={course} canManage={overview.canManage} />}
           {course && tab === 'students' && <StudentsPanel key={course.id} course={course} canManage={overview.canManageStudents} courses={overview.courses} canAssignStaff={!!overview.canAssignStaff} onBatchesChanged={load} />}

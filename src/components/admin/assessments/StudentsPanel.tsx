@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Accessibility, KeyRound, Search, UserPlus } from 'lucide-react';
+import { Accessibility, KeyRound, Pencil, Search, UserPlus } from 'lucide-react';
 import { toPortalError } from '../../../portal/api';
 import { Candidate, PracticeRow, StaffCourse, StaffStudent, staffApi } from '../../../portal/staffApi';
 import { Button, Card, Chip, Empty, ErrorNote, Spinner } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
-import { AdjustmentDialog, InstructorCourses } from './StaffExtras';
+import { AdjustmentDialog, EditStudent, InstructorCourses } from './StaffExtras';
 import AddStudent from './AddStudent';
 
 /** A password is shown once, here, and never again: it is stored only as a hash. */
@@ -36,6 +36,7 @@ const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean; courses
   const [batchFor, setBatchFor] = useState<Record<string, string>>({});
   const [shown, setShown] = useState<{ name: string; mobile?: string; password: string; oneTime?: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<StaffStudent | null>(null);
   const [practice, setPractice] = useState<Record<string, PracticeRow>>({});
   const [find, setFind] = useState('');
   const [busy, setBusy] = useState('');
@@ -73,6 +74,7 @@ const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean; courses
     <div className="space-y-6">
       {shown && <PasswordNote {...shown} onClose={() => setShown(null)} />}
       {adjusting && <AdjustmentDialog {...adjusting} canManage={canManage} onClose={() => setAdjusting(null)} />}
+      {editing && <EditStudent student={editing} courses={courses ?? [course]} onClose={changed => { setEditing(null); if (changed) load(); }} />}
 
       {adding && (
         <AddStudent course={course} onClose={() => setAdding(false)} onAdded={(added, typed) => {
@@ -109,8 +111,9 @@ const StudentsPanel: React.FC<{ course: StaffCourse; canManage: boolean; courses
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {here && here.status !== 'ACTIVE' && <Chip tone="red">{here.status === 'EXPIRED' ? 'Access ended' : here.status.toLowerCase()}</Chip>}
+                    {here && here.status !== 'ACTIVE' && <Chip tone="red">{here.status === 'EXPIRED' ? 'Access ended' : here.status === 'REVOKED' ? 'Removed from this course' : here.status === 'PAUSED' ? 'Paused' : here.status.toLowerCase()}</Chip>}
                     {here?.accessType === 'FREE' && <Chip tone="blue">Free access</Chip>}
+                    {canManage && <Button tone="ghost" onClick={() => setEditing(s)} title="Change the name, mobile, email or course"><Pencil size={15} aria-hidden="true" /> Edit</Button>}
                     <Button tone="ghost" onClick={() => setAdjusting({ userId: s.userId, name: s.name })} title="Extra time or other approved adjustments"><Accessibility size={15} aria-hidden="true" /> Adjustments</Button>
                     {canManage && here && (
                       <>

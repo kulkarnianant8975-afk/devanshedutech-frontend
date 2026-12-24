@@ -115,6 +115,17 @@ export const staffApi = {
   voidAttempt: (id: string, reason: string) => post(`/attempts/${id}/void`, { reason }),
   marking: () => get<{ attemptId: string; testId: string; test: string; student: string; submittedAt?: string; toMark: number }[]>('/marking'),
 
+  work: (courseId: string) => get<StaffWork[]>('/work', { courseId }),
+  saveWork: (id: string | null, body: WorkInput) => (id ? put<{ id: string }>(`/work/${id}`, body) : post<{ id: string }>('/work', body)),
+  attachToWork: (id: string, file: File) => { const form = new FormData(); form.append('file', file); return http.post(`/portal/admin/work/${id}/attachment`, form, { timeout: 300000 }).then(() => undefined); },
+  detachFromWork: (id: string) => http.delete(`/portal/admin/work/${id}/attachment`).then(() => undefined),
+  workAction: (id: string, action: 'publish' | 'close') => post(`/work/${id}/${action}`),
+  deleteWork: (id: string) => http.delete(`/portal/admin/work/${id}`).then(() => undefined),
+  workSubmissions: (id: string) => get<{ work: StaffWork; rows: WorkRow[] }>(`/work/${id}/submissions`),
+  checkWork: (submissionId: string, body: { marks?: number | null; feedback?: string; redo?: boolean }) => post(`/work/submissions/${submissionId}/check`, body),
+  workFileUrl: (submissionId: string) => `${http.defaults.baseURL}/portal/admin/work/submissions/${submissionId}/file`,
+  workAttachmentUrl: (id: string) => `${http.defaults.baseURL}/portal/admin/work/${id}/attachment`,
+  editStudent: (userId: string, body: { name: string; mobile?: string; email?: string }) => put<{ userId: string; name: string }>(`/students/${userId}`, body),
   attention: () => get<AttentionRow[]>('/attention'),
   practice: (courseId: string) => get<PracticeRow[]>('/practice', { courseId }),
   analytics: (testId: string) => get<TestAnalytics>(`/tests/${testId}/analytics`),
@@ -160,6 +171,19 @@ export interface AddedStudent {
   oneTimePassword?: string | null; mustChangePassword?: boolean;
 }
 export interface PracticeRow { userId: string; name: string; points: number; solved: number; attempted: number; tracks: Record<string, number>; lastActive?: string | null; }
+export interface WorkInput {
+  courseId: string; batchId?: string | null; kind: 'DAILY' | 'ASSIGNMENT'; title: string; instructions: string; link?: string | null; dueAt: string | null;
+  maxMarks: number; allowText: boolean; allowLink: boolean; allowFile: boolean; acceptLate: boolean;
+}
+export interface StaffWork extends WorkInput {
+  id: string; batch?: string | null; attachmentName?: string | null; attachmentSize?: number | null; status: 'DRAFT' | 'PUBLISHED' | 'CLOSED';
+  publishedAt?: string | null; overdue: boolean; students: number; submitted: number; toCheck: number; checked: number;
+}
+export interface WorkRow {
+  userId: string; name: string; batch?: string | null; status: 'NOT_SUBMITTED' | 'SUBMITTED' | 'CHECKED' | 'REDO'; submissionId?: string | null;
+  submittedAt?: string | null; late: boolean; text?: string | null; link?: string | null; fileName?: string | null; fileSize?: number | null;
+  marks?: number | null; feedback?: string | null; checkedAt?: string | null; times: number;
+}
 export interface ContentPack { id: string; title: string; about: string; state: 'NONE' | 'SHOWN' | 'HIDDEN'; }
 export interface TestAnalytics {
   eligible: number; started: number; submitted: number; graded: number; completion?: number | null; average?: number | null;

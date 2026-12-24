@@ -14,6 +14,8 @@ import Result from '../portal/pages/Result';
 import Rankings from '../portal/pages/Rankings';
 import ReviewList from '../portal/pages/ReviewList';
 import Profile from '../portal/pages/Profile';
+import WorkList from '../portal/work/WorkList';
+import WorkPage from '../portal/work/WorkPage';
 import PracticeHome from '../portal/practice/PracticeHome';
 import PracticeTrack from '../portal/practice/PracticeTrack';
 import PracticeProblem from '../portal/practice/PracticeProblem';
@@ -112,6 +114,7 @@ const Portal: React.FC = () => {
           <Link to="/portal" aria-label="Student portal home" className="shrink-0"><Logo /></Link>
           <nav aria-label="Portal" className="flex flex-wrap items-center gap-1 text-sm font-medium">
             <Link to="/portal" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Dashboard</Link>
+            <Link to="/portal/work" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">My work</Link>
             <Link to="/portal/practice" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Practice</Link>
             <Link to="/portal/review" className="rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Review list</Link>
             <Link to="/portal/profile" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -136,6 +139,8 @@ const Portal: React.FC = () => {
             <Route path="result/:attemptId" element={<Result />} />
             <Route path="review" element={<ReviewList />} />
             <Route path="profile" element={<Profile />} />
+            <Route path="work" element={<WorkList />} />
+            <Route path="work/:id" element={<WorkPage />} />
             <Route path="practice" element={<PracticeHome />} />
             <Route path="practice/:track" element={<PracticeTrack />} />
             <Route path="practice/:track/:problem" element={<PracticeProblem />} />
