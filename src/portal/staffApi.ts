@@ -76,6 +76,8 @@ export const staffApi = {
   candidates: () => get<Candidate[]>('/students/candidates'),
   createStudent: (body: { leadId: string; email?: string; courseId?: string; batchId?: string; accessType?: string; expiresOn?: string | null }) =>
     post<{ userId: string; name: string; mobile: string; oneTimePassword: string }>('/students', body),
+  addStudent: (body: { name: string; mobile?: string; email?: string; courseId: string; batchId?: string | null; newBatchName?: string; password?: string; mustChangePassword?: boolean }) =>
+    post<AddedStudent>('/students/new', body),
   resetPassword: (userId: string) => post<{ userId: string; oneTimePassword: string }>(`/students/${userId}/password`),
   enrol: (userId: string, body: { courseId: string; batchId?: string | null; accessType?: string; status?: string; expiresOn?: string | null }) =>
     put(`/students/${userId}/enrolments`, body),
@@ -151,6 +153,10 @@ export const staffApi = {
 export interface AttentionRow {
   attemptId: string; testId: string; test: string; student: string; strikes: number; endedAutomatically: boolean; inProgress: boolean;
   at?: string | null; score?: number | null; maxScore?: number | null; status: string;
+}
+export interface AddedStudent {
+  userId: string; name: string; existing: boolean; batchId?: string | null; signInWith?: string | null; alsoSignInWith?: string | null;
+  oneTimePassword?: string | null; mustChangePassword?: boolean;
 }
 export interface ContentPack { id: string; title: string; about: string; state: 'NONE' | 'SHOWN' | 'HIDDEN'; }
 export interface TestAnalytics {
