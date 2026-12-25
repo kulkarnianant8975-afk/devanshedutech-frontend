@@ -66,7 +66,7 @@ const AdminAssessments: React.FC = () => {
       </div>
 
       <SectionIntro screen="tests"
-        purpose="Build tests from a question bank, let students sit them in the student portal, then mark and release the results."
+        purpose="Make a test, give it to your students in their portal, then see their marks. Pick the course on the right first."
         steps={[
           'Students: give an enrolled student a portal login. They sign in with their mobile number.',
           'Question bank: write the questions for this course.',
@@ -98,7 +98,7 @@ const AdminAssessments: React.FC = () => {
               </button>
             ))}
           </div>
-          {course && tab === 'tests' && <TestsPanel key={course.id} course={course} canManage={overview.canManage} canGrade={overview.canGrade} />}
+          {course && tab === 'tests' && <TestsPanel key={course.id} course={course} canManage={overview.canManage} canGrade={overview.canGrade} runner={overview.runner} />}
           {course && tab === 'work' && <WorkPanel key={course.id} course={course} canManage={overview.canManage} canGrade={overview.canGrade} />}
           {course && tab === 'questions' && <QuestionsPanel key={course.id} course={course} canManage={overview.canManage} runnable={overview.runner.available ? overview.runner.languages : []} />}
           {course && tab === 'datasets' && <DatasetsPanel key={course.id} course={course} canManage={overview.canManage} />}

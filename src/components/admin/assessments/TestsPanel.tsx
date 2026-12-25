@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Eye, Plus, Trash2 } from 'lucide-react';
 import { Board, toPortalError } from '../../../portal/api';
 import {
-  AttemptRow, BankQuestion, ConfigSection, ContentPack, StaffCourse, StaffSeries, StaffTest, TestInput, emptyConfig, fromLocalInput, staffApi, toLocalInput,
+  AttemptRow, BankQuestion, ConfigSection, ContentPack, RunnerStatus, StaffCourse, StaffSeries, StaffTest, TestInput, emptyConfig, fromLocalInput, staffApi, toLocalInput,
 } from '../../../portal/staffApi';
 import { Button, Card, Chip, Empty, ErrorNote, Spinner, KIND_LABEL, TYPE_LABEL, formatDuration, formatWhen } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
 import AttemptReview from './AttemptReview';
 import TestInsights from './TestInsights';
+import SimpleTest from './SimpleTest';
 
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 const KINDS = ['DAILY_PRACTICE', 'TOPIC_QUIZ', 'SECTIONAL', 'MOCK', 'FINAL', 'CODING_CHALLENGE', 'SQL_LAB', 'DATA_SCIENCE_PROJECT'];
@@ -330,12 +331,14 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
 
 // ---------------------------------------------------------------- the list
 
-const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: boolean }> = ({ course, canManage, canGrade }) => {
+const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: boolean; runner?: RunnerStatus }> = ({ course, canManage, canGrade, runner }) => {
   const toast = useToast();
   const [series, setSeries] = useState<StaffSeries[] | null>(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<{ series: StaffSeries; test: StaffTest | null } | null>(null);
   const [running, setRunning] = useState<StaffTest | null>(null);
+  /** The one-screen maker. `series` is null when the test goes into the course's own "Class tests" group. */
+  const [simple, setSimple] = useState<{ series: StaffSeries | null } | null>(null);
   const [newSeries, setNewSeries] = useState({ title: '', batchId: '' });
   const [seriesBoard, setSeriesBoard] = useState<{ id: string; board: Board } | null>(null);
   const [packs, setPacks] = useState<ContentPack[]>([]);
@@ -364,6 +367,10 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
   };
   useEffect(() => { load(); }, [load]);
 
+  if (simple) {
+    return <SimpleTest course={course} series={simple.series} runner={runner} onClose={() => { setSimple(null); load(); }}
+      onFullForm={simple.series ? () => { const chosen = simple.series!; setSimple(null); setEditing({ series: chosen, test: null }); } : undefined} />;
+  }
   if (editing) return <TestEditor course={course} series={editing.series} test={editing.test} onClose={() => { setEditing(null); load(); }} />;
   if (running) return <TestRunner course={course} test={running} canManage={canManage} canGrade={canGrade} onClose={() => { setRunning(null); load(); }} />;
   if (error) return <ErrorNote onRetry={load}>{error}</ErrorNote>;
@@ -379,6 +386,15 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
 
   return (
     <div className="space-y-6">
+      {canManage && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-orange-200 bg-orange-50 p-5">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-lg font-bold text-secondary">Make a test for {course.name}</h3>
+            <p className="text-sm text-gray-700">One page: name it, type the questions (choose-the-answer, written, a program or an SQL query), and give it to the students.</p>
+          </div>
+          <Button onClick={() => setSimple({ series: null })}><Plus size={16} aria-hidden="true" /> New test</Button>
+        </section>
+      )}
       {canManage && packs.some(p => p.state !== 'SHOWN') && (
         <section aria-labelledby="packs-title" className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
           <h3 id="packs-title" className="font-semibold text-secondary">Ready-made practice for {course.name}</h3>
@@ -400,18 +416,21 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
         </p>
       ))}
       {canManage && (
-        <Card className="flex flex-wrap items-end gap-3 p-4">
-          <label className="flex-1 min-w-52 text-sm"><span className="mb-1 block text-gray-500">New series</span>
+        <details className="rounded-2xl border border-gray-100 bg-white">
+        <summary className="cursor-pointer select-none p-4 text-sm font-semibold text-secondary">Make a new group of tests <span className="font-normal text-gray-500">· optional: “New test” above already puts tests in a group called Class tests</span></summary>
+        <Card className="flex flex-wrap items-end gap-3 border-0 p-4 shadow-none">
+          <label className="flex-1 min-w-52 text-sm"><span className="mb-1 block text-gray-500">Name of the group</span>
             <input className={field} placeholder="Weekly tests" value={newSeries.title} onChange={e => setNewSeries({ ...newSeries, title: e.target.value })} /></label>
           <label className="text-sm"><span className="mb-1 block text-gray-500">For</span>
             <select className={field} value={newSeries.batchId} onChange={e => setNewSeries({ ...newSeries, batchId: e.target.value })}>
               <option value="">Every batch</option>{course.batches.map(b => <option key={b.id} value={b.id}>{b.name} only</option>)}
             </select></label>
-          <Button disabled={!newSeries.title.trim()} onClick={addSeries}><Plus size={16} /> Add series</Button>
+          <Button disabled={!newSeries.title.trim()} onClick={addSeries}><Plus size={16} /> Add group</Button>
         </Card>
+        </details>
       )}
 
-      {series.length === 0 && <Empty title="No test series yet">A series is a group of tests, such as &ldquo;Weekly tests&rdquo; or &ldquo;Final exams&rdquo;.</Empty>}
+      {series.length === 0 && <Empty title="No tests yet">Press &ldquo;New test&rdquo; above to make the first one.</Empty>}
 
       {series.map(s => (
         <section key={s.id} aria-labelledby={`ts-${s.id}`}>
@@ -419,7 +438,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
             <h3 id={`ts-${s.id}`} className="font-bold text-secondary">{s.title} <span className="text-sm font-normal text-gray-500">{s.batchId ? `· ${course.batches.find(b => b.id === s.batchId)?.name ?? 'one batch'} only` : '· every batch'}</span></h3>
             <div className="flex gap-2">
               <Button tone="ghost" onClick={async () => { try { setSeriesBoard({ id: s.id, board: await staffApi.seriesBoard(s.id) }); } catch (err) { toast.error(toPortalError(err).message); } }}>Series ranks</Button>
-              {canManage && <Button onClick={() => setEditing({ series: s, test: null })}><Plus size={16} /> New test</Button>}
+              {canManage && <Button tone="ghost" onClick={() => setSimple({ series: s })}><Plus size={16} /> New test here</Button>}
             </div>
           </div>
           {seriesBoard?.id === s.id && <Card className="mb-3 p-5"><div className="mb-2 flex justify-between"><h4 className="font-bold">Series ranks</h4><button className="text-sm text-gray-500" onClick={() => setSeriesBoard(null)}>Hide</button></div><BoardTable board={seriesBoard.board} /></Card>}

@@ -1,4 +1,4 @@
-import { AnswerKey, Board, LabFeedback, QuestionBody, QuestionType, ResponseValue, portalHttp as http } from './api';
+import { AnswerKey, Board, LabFeedback, QuestionBody, QuestionType, ResponseValue, SqlFixture, SqlTable, portalHttp as http } from './api';
 
 /** What the staff "Tests" tab talks to. Every call is re-checked on the server against the member of staff's courses. */
 
@@ -93,6 +93,16 @@ export const staffApi = {
 
   datasets: (courseId: string) => get<StaffDataset[]>('/datasets', { courseId }),
   createDataset: (body: DatasetInput) => post<StaffDataset>('/datasets', body),
+  // The one-screen test maker.
+  quickTables: (courseId: string) => get<TableSet[]>('/quick/sql-tables', { courseId }),
+  quickCsvTables: (courseId: string, tables: { name: string; csv: string }[]) =>
+    http.post<TableSet>('/portal/admin/quick/sql-tables/csv', { courseId, tables }, { timeout: 60000 }).then(r => r.data),
+  quickTrySql: (courseId: string, fixtures: SqlFixture[], query: string) =>
+    http.post<SqlTry>('/portal/admin/quick/try-sql', { courseId, fixtures, query }, { timeout: 60000 }).then(r => r.data),
+  quickTryCode: (courseId: string, language: string, source: string, inputs: string[]) =>
+    http.post<CodeTry[]>('/portal/admin/quick/try-code', { courseId, language, source, inputs }, { timeout: 120000 }).then(r => r.data),
+  /** Saves the questions and the test together. Programs and queries are checked first, so it can take a minute. */
+  quickTest: (body: QuickTestInput) => http.post<QuickTestMade>('/portal/admin/quick/test', body, { timeout: 300000 }).then(r => r.data),
   /** Writes the question and the test for a dataset and publishes them. Runs a model once to set the marking, so it can take half a minute. */
   datasetProject: (id: string, body: { title?: string; marks?: number; minutes?: number; batchId?: string | null }) =>
     http.post<ProjectMade>(`/portal/admin/datasets/${id}/project`, body, { timeout: 240000 }).then(r => r.data),
@@ -215,6 +225,15 @@ export const IMPORT_TEMPLATE = [
   'manual,Explain a loop,Loops,medium,5,Explain in your own words what a for loop does.,,,,,,,,',
 ].join('\n');
 
+export interface TableSet { id: string; name: string; about?: string | null; fixtures: SqlFixture[]; tables: SqlTable[] }
+export interface SqlTry { ok: boolean; columns: string[]; rows: (string | null)[][]; rowCount?: number | null; problem?: string | null }
+export interface CodeTry { input: string; ok: boolean; output: string; problem?: string | null }
+export interface QuickQuestion { questionId?: string | null; create?: { type: QuestionType; title?: string | null; body: QuestionBody; key: AnswerKey } | null; marks: number }
+export interface QuickTestInput {
+  courseId: string; seriesId?: string | null; batchId?: string | null; title: string; mode: 'PRACTICE' | 'EXAM'; minutes: number;
+  attempts?: number | null; closesAt?: string | null; publish: boolean; questions: QuickQuestion[];
+}
+export interface QuickTestMade { testId: string; title: string; status: string; questions: number; marks: number }
 export interface ProjectMade { testId: string; title: string; metric: string; guessScore: number; modelScore: number; marks: number; minutes: number }
 export interface StaffDataset {
   /** The tests that hold a question built on this dataset. Empty: students do not have it yet. */
