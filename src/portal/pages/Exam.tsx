@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Bookmark, ChevronLeft, ChevronRight, Cloud, CloudOff, Eraser, Flag, LayoutGrid, Lightbulb, Loader2, Lock, Maximize, ShieldAlert, Wifi, WifiOff, X,
+  Bookmark, ChevronLeft, ChevronRight, Cloud, CloudOff, Eraser, Flag, Info, LayoutGrid, Lightbulb, Loader2, Lock, Maximize, ShieldAlert, Wifi, WifiOff, X,
 } from 'lucide-react';
 import { LabStatus, PaperQuestion, PaperView, Receipt, ResponseValue, SectionTimers, isLab, portalApi, toPortalError } from '../api';
 import CodeWorkspace from '../lab/CodeWorkspace';
@@ -14,6 +14,7 @@ import {
 } from '../examSync';
 import { Button, Card, Chip, ErrorNote, Spinner, TYPE_LABEL, cx, formatWhen, GRADING_LABEL, useDialogFocus } from '../ui';
 import { fullscreenSupported } from './TestDetails';
+import { InstructionsDialog } from './ExamInstructions';
 
 type Phase = 'loading' | 'conflict' | 'running' | 'taken' | 'submitting' | 'done' | 'error';
 
@@ -28,6 +29,9 @@ const FINALIZED: Record<string, string> = {
 const Exam: React.FC = () => {
   const { testId = '' } = useParams();
   const navigate = useNavigate();
+  // The same instructions the student accepted before starting, to read again at any time.
+  const { data: details } = useQuery({ queryKey: ['portal', 'test', testId], queryFn: () => portalApi.test(testId), staleTime: 300_000 });
+  const [showRules, setShowRules] = useState(false);
   const queryClient = useQueryClient();
 
   const [phase, setPhaseState] = useState<Phase>('loading');
@@ -540,6 +544,7 @@ const Exam: React.FC = () => {
   return (
     <div className={cx('min-h-screen bg-background', guarded && 'select-none')}>
       <p className="sr-only" role="status" aria-live="assertive">{announce}</p>
+      {showRules && details && <InstructionsDialog t={details} onClose={() => setShowRules(false)} />}
 
       <header className="sticky top-0 z-30 border-b border-gray-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -559,6 +564,11 @@ const Exam: React.FC = () => {
             {state === 'offline' && <><CloudOff size={14} aria-hidden="true" /> Not sent yet. Will retry</>}
           </span>
 
+          {details && (
+            <button type="button" onClick={() => setShowRules(true)} className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-secondary underline hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <Info size={14} aria-hidden="true" /> Instructions
+            </button>
+          )}
           <span className={cx('inline-flex items-center gap-1 text-xs font-semibold', online ? 'text-emerald-700' : 'text-red-700')} role="status">
             {online ? <Wifi size={14} aria-hidden="true" /> : <WifiOff size={14} aria-hidden="true" />} {online ? 'Online' : 'Offline'}
           </span>

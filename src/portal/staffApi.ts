@@ -237,8 +237,14 @@ export interface QuickTestInput {
   syllabus?: string | null; shuffleQuestions?: boolean | null; shuffleOptions?: boolean | null; passPercent?: number | null;
   /** When students can start. Empty: as soon as it is given. */
   opensAt?: string | null;
+  /** Several batches: each gets its own copy on the same questions. Empty: batchId, or everyone. */
+  batchIds?: string[] | null;
+  /** For an exam: fullscreen, and copy, cut and paste switched off. */
+  strict?: boolean | null;
+  /** The teacher's own instructions, shown to students before they start. */
+  instructions?: string | null;
 }
-export interface QuickTestMade { testId: string; title: string; status: string; questions: number; marks: number }
+export interface QuickTestMade { testId: string; title: string; status: string; questions: number; marks: number; tests?: number }
 export interface ProjectMade { testId: string; title: string; metric: string; guessScore: number; modelScore: number; marks: number; minutes: number }
 export interface StaffDataset {
   /** The tests that hold a question built on this dataset. Empty: students do not have it yet. */

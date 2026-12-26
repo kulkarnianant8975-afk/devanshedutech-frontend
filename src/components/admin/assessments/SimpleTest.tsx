@@ -5,6 +5,7 @@ import {
   BankQuestion, CodeTry, QuickQuestion, QuickTestMade, RunnerStatus, SqlTry, StaffCourse, StaffSeries, TableSet, fromLocalInput, staffApi, toLocalInput,
 } from '../../../portal/staffApi';
 import { Button, Card, Chip, LANGUAGE_LABEL, TYPE_LABEL, cx } from '../../../portal/ui';
+import BatchPicker from './BatchPicker';
 
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 const mono = `${field} font-mono`;
@@ -301,7 +302,8 @@ const quickDate = (daysAhead: number, hour: number) => {
   return toLocalInput(d.toISOString());
 };
 
-interface Settings { title: string; mode: 'PRACTICE' | 'EXAM'; minutes: number; attempts: number; batchId: string; closesAt: string | null }
+interface Settings { title: string; mode: 'PRACTICE' | 'EXAM'; minutes: number; attempts: number; batchIds: string[]; closesAt: string | null; strict: boolean }
+const FRESH: Settings = { title: '', mode: 'PRACTICE', minutes: 30, attempts: 3, batchIds: [], closesAt: null, strict: true };
 
 /**
  * A whole test on one screen: name it, type the questions, give it to the students.
@@ -312,7 +314,8 @@ const SimpleTest: React.FC<{ course: StaffCourse; series: StaffSeries | null; ru
   const restored = useMemo(() => {
     try { return JSON.parse(window.localStorage.getItem(storeKey) ?? 'null') as { settings: Settings; drafts: Draft[] } | null; } catch { return null; }
   }, [storeKey]);
-  const [settings, setSettings] = useState<Settings>(restored?.settings ?? { title: '', mode: 'PRACTICE', minutes: 30, attempts: 3, batchId: '', closesAt: null });
+  // Merged over the defaults, so something kept by an older version of this screen still opens.
+  const [settings, setSettings] = useState<Settings>({ ...FRESH, ...(restored?.settings ?? {}) });
   const [drafts, setDrafts] = useState<Draft[]>(restored?.drafts ?? []);
   const [kept] = useState(!!restored && (restored.drafts.length > 0 || !!restored.settings.title));
   const [sets, setSets] = useState<TableSet[]>([]);
@@ -344,7 +347,7 @@ const SimpleTest: React.FC<{ course: StaffCourse; series: StaffSeries | null; ru
     setDrafts(list => [...list, d]);
     setTimeout(() => listEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
   };
-  const startFresh = () => { window.localStorage.removeItem(storeKey); setDrafts([]); setSettings({ title: '', mode: 'PRACTICE', minutes: 30, attempts: 3, batchId: '', closesAt: null }); setChecked(false); setProblem(''); };
+  const startFresh = () => { window.localStorage.removeItem(storeKey); setDrafts([]); setSettings(FRESH); setChecked(false); setProblem(''); };
 
   const total = drafts.reduce((n, d) => n + (Number(d.marks) || 0), 0);
   const gaps = drafts.map(missing);
@@ -362,7 +365,7 @@ const SimpleTest: React.FC<{ course: StaffCourse; series: StaffSeries | null; ru
     setBusy(publish ? 'publish' : 'draft');
     try {
       const result = await staffApi.quickTest({
-        courseId: course.id, seriesId: series?.id ?? null, batchId: series ? null : settings.batchId || null, title: settings.title.trim(), mode: settings.mode,
+        courseId: course.id, seriesId: series?.id ?? null, batchIds: series ? [] : settings.batchIds, strict: settings.mode === 'EXAM' && settings.strict, title: settings.title.trim(), mode: settings.mode,
         minutes: settings.minutes, attempts: settings.attempts, closesAt: settings.mode === 'EXAM' ? settings.closesAt : null, publish,
         questions: drafts.map(d => toQuestion(d, sets)),
       });
@@ -378,7 +381,7 @@ const SimpleTest: React.FC<{ course: StaffCourse; series: StaffSeries | null; ru
         <h3 className="text-xl font-bold text-secondary">{made.status === 'PUBLISHED' ? 'Done. Students have it now.' : 'Saved for later.'}</h3>
         <p className="text-gray-700">
           <strong>{made.title}</strong>: {made.questions} question{made.questions === 1 ? '' : 's'}, {made.marks} marks.{' '}
-          {made.status === 'PUBLISHED' ? `Students of ${course.name} see it in their portal under the course.` : 'Students do not see it yet. Open it in the Tests list and press “Save and publish” when you are ready.'}
+          {(made.tests ?? 1) > 1 ? `It was given to ${made.tests} batches; each has its own results in the Tests list. ` : ''}{made.status === 'PUBLISHED' ? `Students of ${course.name} see it in their portal under the course.` : 'Students do not see it yet. Open it in the Tests list and press “Save and publish” when you are ready.'}
         </p>
         {made.status === 'PUBLISHED' && <p className="text-sm text-gray-600">{settings.mode === 'EXAM' ? 'When it closes, open it in the Tests list and press “Release results” so students see their marks.' : 'Students see their marks as soon as they finish. You can watch who has done it in the Tests list.'}</p>}
         <div className="flex flex-wrap justify-center gap-3">
@@ -432,13 +435,11 @@ const SimpleTest: React.FC<{ course: StaffCourse; series: StaffSeries | null; ru
             <input id="st-min" type="number" min={1} max={600} className={cx(field, 'max-w-32')} value={settings.minutes} onChange={e => setSettings({ ...settings, minutes: Math.max(1, Number(e.target.value) || 1) })} />
           </div>
           {!series && (
-            <div>
-              <Label htmlFor="st-batch" help="Every student of this course, or only one batch.">4. Who is it for?</Label>
-              <select id="st-batch" className={field} value={settings.batchId} onChange={e => setSettings({ ...settings, batchId: e.target.value })}>
-                <option value="">Every batch of {course.name}</option>
-                {course.batches.map(b => <option key={b.id} value={b.id}>Only {b.name}</option>)}
-              </select>
-            </div>
+            <fieldset>
+              <legend className="text-sm font-semibold text-secondary">4. Who is it for?</legend>
+              <p className="mb-1.5 text-xs text-gray-500">Everyone in this course, or tick the batches that should get it.</p>
+              <BatchPicker course={course} value={settings.batchIds} onChange={ids => setSettings({ ...settings, batchIds: ids })} idPrefix="st" />
+            </fieldset>
           )}
           {exam && (
             <div>
@@ -453,6 +454,13 @@ const SimpleTest: React.FC<{ course: StaffCourse; series: StaffSeries | null; ru
             </div>
           )}
         </div>
+        {exam && (
+          <label className={cx('flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm', settings.strict ? 'border-primary bg-orange-50' : 'border-gray-200')}>
+            <input type="checkbox" className="mt-1 accent-[#FF6A00]" checked={settings.strict} onChange={e => setSettings({ ...settings, strict: e.target.checked })} />
+            <span><span className="font-semibold text-secondary">Strict exam: no copy-paste, and fullscreen</span><br />
+              <span className="text-xs text-gray-600">Copy, cut, paste and right-click are switched off, and the exam fills the screen. Students read and accept all the rules before the timer starts.</span></span>
+          </label>
+        )}
       </Card>
 
       <div className="flex flex-wrap items-end justify-between gap-2">

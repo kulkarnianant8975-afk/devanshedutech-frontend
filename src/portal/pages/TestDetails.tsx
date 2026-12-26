@@ -5,6 +5,7 @@ import { CheckCircle2, CircleAlert, MonitorCheck, ShieldCheck } from 'lucide-rea
 import { portalApi, toPortalError, TestDetails as Details } from '../api';
 import { serverOffset } from '../examSync';
 import { Button, Card, Chip, ErrorNote, Spinner, STATE, KIND_LABEL, formatDuration, formatWhen, timeZoneName, GRADING_LABEL } from '../ui';
+import { InstructionList, InstructionsDialog } from './ExamInstructions';
 
 const Row: React.FC<React.PropsWithChildren<{ label: string }>> = ({ label, children }) => (
   <div className="flex flex-col sm:flex-row sm:gap-4 py-2.5 border-b border-gray-100 last:border-0">
@@ -57,7 +58,7 @@ const TestDetails: React.FC = () => {
   const { data: t, isLoading, error, refetch } = useQuery({ queryKey: ['portal', 'test', testId], queryFn: () => portalApi.test(testId), staleTime: 5_000 });
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [checking, setChecking] = useState(false);
-  const [agreed, setAgreed] = useState(false);
+  const [reading, setReading] = useState(false);
 
   if (isLoading) return <Spinner />;
   if (error || !t) return <ErrorNote onRetry={() => refetch()}>{toPortalError(error).message}</ErrorNote>;
@@ -78,6 +79,7 @@ const TestDetails: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {reading && <InstructionsDialog t={t} onClose={() => setReading(false)} onStart={begin} startLabel={strict ? 'Start the exam in fullscreen' : 'Start the exam now'} />}
       <div>
         <p className="text-sm text-gray-500"><Link to="/portal" className="underline">Dashboard</Link> / <Link to={`/portal/course/${t.courseId}`} className="underline">{t.course}</Link> / {t.series}</p>
         <div className="mt-1 flex flex-wrap items-center gap-3">
@@ -89,8 +91,15 @@ const TestDetails: React.FC = () => {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="p-6 lg:col-span-2">
-          <h2 className="font-bold text-secondary mb-2">Before you begin</h2>
+        <div className="space-y-6 lg:col-span-2">
+        {!practice && (
+          <Card className="p-6">
+            <h2 className="mb-3 font-bold text-secondary">Instructions</h2>
+            <InstructionList t={t} />
+          </Card>
+        )}
+        <Card className="p-6">
+          <h2 className="font-bold text-secondary mb-2">{practice ? 'Before you begin' : 'Details'}</h2>
           <dl>
             <Row label="Type">{KIND_LABEL[t.kind] ?? t.kind}</Row>
             <Row label="Syllabus">{t.syllabus || 'As covered in class.'}</Row>
@@ -128,6 +137,7 @@ const TestDetails: React.FC = () => {
             )}
           </dl>
         </Card>
+        </div>
 
         <div className="space-y-4">
           <Card className="p-6">
@@ -143,14 +153,10 @@ const TestDetails: React.FC = () => {
                     {window.innerWidth < 1000 ? ' Your screen is small for it: switch to a laptop or desktop before you start, because the timer will not wait.' : ' Use a laptop or desktop.'}
                   </p>
                 )}
-                {!practice && !resuming && (
-                  <label className="mt-4 flex items-start gap-2 text-sm text-secondary">
-                    <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-1 h-4 w-4 accent-[#FF6A00]" />
-                    I have read the rules above.
-                  </label>
-                )}
-                <Button className="mt-4 w-full" onClick={begin} disabled={!practice && !resuming && !agreed}>
-                  {resuming ? 'Resume attempt' : strict ? 'Start in fullscreen' : 'Start test'}
+                {!practice && !resuming && <p className="mt-3 text-sm text-gray-600">Pressing Start shows the instructions first. The timer starts only after you accept them.</p>}
+                {/* An exam is never started by one stray click: the instructions come first. */}
+                <Button className="mt-4 w-full" onClick={() => (practice || resuming ? begin() : setReading(true))}>
+                  {resuming ? 'Resume attempt' : 'Start test'}
                 </Button>
               </>
             ) : (

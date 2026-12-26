@@ -67,7 +67,9 @@ const AppContent = () => {
   const { trackEvent } = useAnalytics();
   // The staff panel and the student portal each bring their own shell: no marketing header,
   // footer, chat bubble or enrolment pop-up over a counsellor's work or a student's exam.
-  const isAdmin = location.pathname.startsWith('/admin') || location.pathname.startsWith('/portal');
+  // Compared in small letters: someone who types /Admin must not get the public header on top of the panel.
+  const path = location.pathname.toLowerCase();
+  const isAdmin = path.startsWith('/admin') || path.startsWith('/portal');
 
   useEffect(() => {
     const handleScroll = () => {
