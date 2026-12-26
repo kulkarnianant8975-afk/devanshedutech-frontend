@@ -78,6 +78,7 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
   const source = response?.text ?? starter;
 
   const [tab, setTab] = useState<'input' | 'output' | 'samples' | 'graded'>('input');
+  const [panelOpen, setPanelOpen] = useState(true);
   const [stdin, setStdin] = useState('');
   const [busy, setBusy] = useState<'' | 'run' | 'samples' | 'grade'>('');
   const [run, setRun] = useState<RunResult | null>(null);
@@ -99,6 +100,7 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
   const call = async (kind: 'run' | 'samples' | 'grade') => {
     setBusy(kind);
     setProblem('');
+    setPanelOpen(true);   // whatever comes back must be seen
     flushNow();
     try {
       if (kind === 'grade') {
@@ -192,10 +194,15 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
       </div>
       <div className="border-t border-gray-200">
         <div role="tablist" aria-label="Results" className="flex gap-1 px-2 pt-1">
-          {tabs.map(t => <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-            className={cx('rounded-t-lg px-3 py-1.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', tab === t.id ? 'bg-gray-100 text-secondary' : 'text-gray-500')}>{t.label}</button>)}
+          {tabs.map(t => <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => { setTab(t.id); setPanelOpen(true); }}
+            className={cx('rounded-t-lg px-3 py-1.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', tab === t.id && panelOpen ? 'bg-gray-100 text-secondary' : 'text-gray-500')}>{t.label}</button>)}
+          {/* A long program needs the room more than the results do. */}
+          <button type="button" aria-expanded={panelOpen} onClick={() => setPanelOpen(o => !o)}
+            className="ml-auto rounded-lg px-3 py-1.5 text-xs font-semibold text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            {panelOpen ? 'Hide this panel: more room for code' : 'Show this panel'}
+          </button>
         </div>
-        <div className="h-44 overflow-auto bg-gray-50 p-3 text-sm" role="tabpanel" aria-live="polite">
+        <div className={cx('overflow-auto bg-gray-50 p-3 text-sm', panelOpen ? 'h-44' : 'hidden')} role="tabpanel" aria-live="polite">
           {problem && <p className="mb-2 rounded-lg bg-red-50 p-2 text-red-800" role="alert">{problem}</p>}
           {tab === 'input' && (
             <label className="block"><span className="mb-1 block text-xs text-gray-500">Typed here, read by your program as standard input when you press Run.</span>

@@ -53,8 +53,10 @@ const CodeEditor: React.FC<Props> = ({ value, onChange, language, fontSize, plai
   );
   if (plain) return textarea;
 
+  // The library puts its own div between this box and the editor. It must be given the box's
+  // height too, or the editor grows as tall as the program and cannot be scrolled.
   return (
-    <div onKeyDown={onKeyDown} style={{ fontSize, height }} className="overflow-hidden select-text [&_.cm-editor]:h-full [&_.cm-editor.cm-focused]:outline-2 [&_.cm-editor.cm-focused]:outline-[#FF6A00] [&_.cm-scroller]:font-mono">
+    <div onKeyDown={onKeyDown} style={{ fontSize, height }} className="portal-code-editor overflow-hidden select-text [&>div]:h-full [&_.cm-editor]:h-full [&_.cm-scroller]:overflow-auto [&_.cm-editor.cm-focused]:outline-2 [&_.cm-editor.cm-focused]:outline-[#FF6A00] [&_.cm-scroller]:font-mono">
       <Suspense fallback={textarea}>
         <CodeMirror value={value} onChange={onChange} extensions={extension ? [extension] : []} height={height} readOnly={readOnly}
           aria-label={label} basicSetup={{ lineNumbers: true, foldGutter: false, autocompletion: false, highlightActiveLine: true, tabSize: 4, indentOnInput: true }} />
