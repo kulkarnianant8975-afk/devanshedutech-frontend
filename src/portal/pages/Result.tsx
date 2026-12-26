@@ -1,20 +1,13 @@
 import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, CheckCircle2, CircleDashed, CircleSlash, Clock3, MessageSquare, XCircle } from 'lucide-react';
+import { Bookmark, MessageSquare } from 'lucide-react';
 import { portalApi, toPortalError, ResultQuestion, ReviewRequest } from '../api';
 import { Button, Card, Chip, ErrorNote, Spinner, formatDuration, formatWhen, GRADING_LABEL, TYPE_LABEL, LANGUAGE_LABEL } from '../ui';
 import { isLab, LabFeedback } from '../api';
 import { CaseList } from '../lab/CodeWorkspace';
 import Leaderboard from './Leaderboard';
-
-const OUTCOME = {
-  CORRECT: { label: 'Correct', tone: 'green' as const, Icon: CheckCircle2 },
-  PARTIAL: { label: 'Partly right', tone: 'amber' as const, Icon: CircleDashed },
-  WRONG: { label: 'Wrong', tone: 'red' as const, Icon: XCircle },
-  SKIPPED: { label: 'Not answered', tone: 'gray' as const, Icon: CircleSlash },
-  PENDING: { label: 'Being marked', tone: 'amber' as const, Icon: Clock3 },
-};
+import { AnswerFilter, PartCards, PartSection, QuestionLine, firstLine, totalOf } from '../parts';
 
 const optionText = (q: ResultQuestion, ids?: string[] | null) =>
   (ids ?? []).map(id => q.body.options?.find(o => o.id === id)?.text ?? id).join(', ');
@@ -125,10 +118,21 @@ const Result: React.FC = () => {
   const queryClient = useQueryClient();
   const { data: r, isLoading, error, refetch } = useQuery({ queryKey: ['portal', 'result', attemptId], queryFn: () => portalApi.result(attemptId), staleTime: 15_000 });
   const [marked, setMarked] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState('ALL');
+  const [openParts, setOpenParts] = useState<Record<number, boolean>>({ 0: true });
+  const [openQ, setOpenQ] = useState<Record<string, boolean>>({});
   if (isLoading) return <Spinner />;
   if (error || !r) return <ErrorNote onRetry={() => refetch()}>{toPortalError(error).message}</ErrorNote>;
 
   const reviews = r.reviews ?? [];
+  // The paper part by part, numbered straight through.
+  let counter = 0;
+  const parts = (r.sections ?? []).map((sec, si) => {
+    const rows = sec.questions.map(q => ({ q, n: ++counter }));
+    return { rows, seconds: sec.seconds, total: totalOf(sec.title ?? `Part ${si + 1}`, rows.map(x => ({ outcome: x.q.outcome, awarded: x.q.awarded ?? 0, marks: x.q.marks })), sec.countBest) };
+  });
+  const allRows = parts.flatMap(p => p.rows.map(x => x.q));
+  const allOpen = parts.length > 0 && parts.every((_, n) => openParts[n]);
   const isBookmarked = (id: string) => marked[id] ?? (r.bookmarks ?? []).includes(id);
   const toggleBookmark = async (id: string) => {
     const on = !isBookmarked(id);
@@ -194,48 +198,34 @@ const Result: React.FC = () => {
             </Card>
           )}
 
-          {r.ranked ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              <Leaderboard board={r.rank} title="Rank in this test" unit="marks" />
-              <Leaderboard board={r.batchRank} title="Rank in your batch" unit="marks" />
+          {parts.length > 1 && <PartCards parts={parts.map(p => p.total)} onPick={pi => { setOpenParts(o => ({ ...o, [pi]: true })); window.setTimeout(() => document.getElementById(`res-part-${pi}`)?.scrollIntoView({ behavior: 'smooth' }), 60); }} />}
+
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-secondary">Your answers</h2>
+              <button type="button" className="text-sm font-semibold text-primary underline" onClick={() => setOpenParts(Object.fromEntries(parts.map((_, n) => [n, !allOpen])))}>{allOpen ? 'Close every part' : 'Open every part'}</button>
             </div>
-          ) : !r.practice && <p className="text-sm text-gray-500">This attempt is not the one used for ranking.</p>}
-
-          {r.topics && r.topics.length > 0 && (
-            <Card className="p-5">
-              <h2 className="font-bold text-secondary">By topic</h2>
-              <div className="mt-3 space-y-3">
-                {r.topics.map(t => (
-                  <div key={t.topic}>
-                    <div className="flex justify-between text-sm"><span className="font-medium text-secondary">{t.topic}</span><span className="text-gray-500">{t.awarded} / {t.max} · {t.accuracy}%</span></div>
-                    <div className="mt-1 h-1.5 rounded-full bg-gray-100"><div className={`h-1.5 rounded-full ${t.accuracy >= 60 ? 'bg-emerald-500' : 'bg-red-400'}`} style={{ width: `${Math.max(0, Math.min(100, t.accuracy))}%` }} /></div>
-                  </div>
-                ))}
-              </div>
-              {r.topics.some(t => t.accuracy < 60) && <p className="mt-3 text-sm text-gray-600">Topics under 60% are listed on your dashboard with practice to try next.</p>}
-            </Card>
-          )}
-
-          {r.sections?.map((s, si) => (
-            <section key={si} aria-label={s.title ?? `Section ${si + 1}`}>
-              <div className="mb-2 flex items-baseline justify-between">
-                <h2 className="text-lg font-bold text-secondary">{s.title ?? `Section ${si + 1}`}</h2>
-                <span className="text-sm text-gray-500">{s.seconds ? `${formatDuration(s.seconds)} spent · ` : ''}{s.awarded} / {s.max}</span>
-              </div>
-              {s.countBest ? <p className="mb-2 rounded-lg bg-sky-50 px-3 py-1.5 text-sm text-sky-900">Only your best {s.countBest} answers in this part are counted in the total.</p> : null}
-              <div className="space-y-3">
-                {s.questions.map((q, qi) => {
-                  const o = OUTCOME[q.outcome];
-                  return (
-                    <Card key={q.id} className="p-5">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <p className="text-xs text-gray-500">Question {qi + 1} · {TYPE_LABEL[q.type] ?? q.type} · {q.topic}</p>
-                        <div className="flex items-center gap-2">
-                          <Chip tone={o.tone}><o.Icon size={12} aria-hidden="true" /> {o.label}</Chip>
-                          <span className="text-sm font-bold text-secondary">{q.awarded == null ? '–' : q.awarded} / {q.marks}</span>
-                        </div>
-                      </div>
-                      <p className="mt-2 whitespace-pre-wrap text-secondary">{q.body.prompt}</p>
+            <AnswerFilter value={filter} onChange={setFilter} options={[
+              { id: 'ALL', label: 'All', count: allRows.length },
+              { id: 'WRONG', label: 'Wrong', count: allRows.filter(q => q.outcome === 'WRONG' || q.outcome === 'PARTIAL').length },
+              { id: 'SKIPPED', label: 'Not answered', count: allRows.filter(q => q.outcome === 'SKIPPED').length },
+              { id: 'CORRECT', label: 'Correct', count: allRows.filter(q => q.outcome === 'CORRECT').length },
+              { id: 'PENDING', label: 'Being marked', count: allRows.filter(q => q.outcome === 'PENDING').length },
+            ]} />
+            <p className="text-xs text-gray-500">Press a question to see it in full, with your answer{r.solutionsShown ? ', the correct answer and why' : ''}.</p>
+            {parts.map((p, pi) => {
+              const shown = p.rows.filter(x => filter === 'ALL' || x.q.outcome === filter || (filter === 'WRONG' && x.q.outcome === 'PARTIAL'));
+              if (filter !== 'ALL' && shown.length === 0) return null;
+              return (
+                <PartSection key={pi} id={`res-part-${pi}`} total={p.total} open={filter !== 'ALL' || !!openParts[pi]} onToggle={() => setOpenParts(o => ({ ...o, [pi]: !o[pi] }))}
+                  note={p.seconds ? `${formatDuration(p.seconds)} spent` : undefined}>
+                  {shown.map(({ q, n }) => (
+                    <QuestionLine key={q.id} n={n} outcome={q.outcome} text={firstLine(q.body.prompt, isLab(q.type) ? q.title : null)} kind={TYPE_LABEL[q.type] ?? q.type}
+                      marks={`${q.awarded == null ? '–' : q.awarded} / ${q.marks}`}
+                      answer={isLab(q.type) || q.outcome === 'SKIPPED' || !yourAnswer(q) ? undefined : <>you answered <strong>{yourAnswer(q).length > 46 ? `${yourAnswer(q).slice(0, 44)}…` : yourAnswer(q)}</strong></>}
+                      badge={isBookmarked(q.id) ? <Bookmark size={14} className="shrink-0 text-sky-600" aria-label="In your review list" /> : undefined}
+                      open={!!openQ[q.id]} onToggle={() => setOpenQ(o => ({ ...o, [q.id]: !o[q.id] }))}>
+                      <p className="whitespace-pre-wrap text-sm text-secondary">{q.body.prompt}</p>
                       {q.body.snippet && <pre className="mt-2 overflow-x-auto rounded-xl bg-gray-900 p-3 text-sm text-gray-100"><code>{q.body.snippet}</code></pre>}
                       {isLab(q.type) ? (
                         <div className="mt-3">
@@ -265,12 +255,34 @@ const Result: React.FC = () => {
                           <ReviewAsk attemptId={attemptId} questionId={q.id} label="Ask for this mark to be reviewed" onSent={() => refetch()} />
                         )}
                       </div>
-                    </Card>
-                  );
-                })}
+                    </QuestionLine>
+                  ))}
+                </PartSection>
+              );
+            })}
+          </div>
+          {r.ranked ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <Leaderboard board={r.rank} title="Rank in this test" unit="marks" />
+              <Leaderboard board={r.batchRank} title="Rank in your batch" unit="marks" />
+            </div>
+          ) : !r.practice && <p className="text-sm text-gray-500">This attempt is not the one used for ranking.</p>}
+
+          {r.topics && r.topics.length > 0 && (
+            <Card className="p-5">
+              <h2 className="font-bold text-secondary">By topic</h2>
+              <div className="mt-3 space-y-3">
+                {r.topics.map(t => (
+                  <div key={t.topic}>
+                    <div className="flex justify-between text-sm"><span className="font-medium text-secondary">{t.topic}</span><span className="text-gray-500">{t.awarded} / {t.max} · {t.accuracy}%</span></div>
+                    <div className="mt-1 h-1.5 rounded-full bg-gray-100"><div className={`h-1.5 rounded-full ${t.accuracy >= 60 ? 'bg-emerald-500' : 'bg-red-400'}`} style={{ width: `${Math.max(0, Math.min(100, t.accuracy))}%` }} /></div>
+                  </div>
+                ))}
               </div>
-            </section>
-          ))}
+              {r.topics.some(t => t.accuracy < 60) && <p className="mt-3 text-sm text-gray-600">Topics under 60% are listed on your dashboard with practice to try next.</p>}
+            </Card>
+          )}
+
           {!r.solutionsShown && <p className="text-sm text-gray-500">Correct answers are shown once the test has closed for everyone.</p>}
           <Card className="p-5">
             <h2 className="font-bold text-secondary">Something else about this result?</h2>

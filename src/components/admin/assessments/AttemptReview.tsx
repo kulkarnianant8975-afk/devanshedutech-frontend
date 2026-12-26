@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { AnswerKey, toPortalError } from '../../../portal/api';
 import { AttemptReview as Review, ReviewQuestion, staffApi } from '../../../portal/staffApi';
 import { Button, Card, Chip, ErrorNote, Spinner, TYPE_LABEL, formatWhen, GRADING_LABEL } from '../../../portal/ui';
 import { useToast } from '../../../lib/toast';
 import { LabReport } from '../../../portal/pages/Result';
+import { AnswerFilter, Outcome, PartCards, PartSection, QuestionLine, firstLine, totalOf } from '../../../portal/parts';
 
 const field = 'rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
@@ -31,13 +32,24 @@ const EVENT_LABEL: Record<string, string> = {
   CAMERA_ON: 'Camera on', CAMERA_NONE: 'No camera on this computer, or not allowed', CAMERA_NO_AI: 'Camera on, but this computer could not run the checking (photos only)',
 };
 
+const outcomeOf = (q: ReviewQuestion): Outcome => {
+  if (q.grading === 'NEEDS_REVIEW' || q.grading === 'QUEUED') return 'PENDING';
+  const r = q.response;
+  if (!r || !(r.selected?.length || r.value || r.text || r.cells?.length)) return 'SKIPPED';
+  const got = q.awarded ?? 0;
+  return got >= q.marks ? 'CORRECT' : got > 0 ? 'PARTIAL' : 'WRONG';
+};
+const lab = (q: ReviewQuestion) => q.type === 'CODING' || q.type === 'SQL' || q.type === 'DATA_SCIENCE';
+const short = (text: string) => (text.length > 46 ? `${text.slice(0, 44)}…` : text);
+
 /** One question's marking row. A marker gives marks and a comment; a wrong key can be corrected for everyone. */
-const MarkRow: React.FC<{ q: ReviewQuestion; n: number; attemptId: string; testId: string; canGrade: boolean; onDone: () => void }> = ({ q, n, attemptId, testId, canGrade, onDone }) => {
+const MarkRow: React.FC<{ q: ReviewQuestion; attemptId: string; testId: string; canGrade: boolean; onDone: () => void }> = ({ q, attemptId, testId, canGrade, onDone }) => {
   const toast = useToast();
   const [marks, setMarks] = useState(q.awarded != null && q.grading !== 'NEEDS_REVIEW' ? String(q.awarded) : '');
   const [feedback, setFeedback] = useState(q.feedback ?? '');
   const [busy, setBusy] = useState(false);
   const [fixing, setFixing] = useState(false);
+  const [changing, setChanging] = useState(q.grading === 'NEEDS_REVIEW');
   const [newCorrect, setNewCorrect] = useState<string[]>(q.key?.correct ?? []);
   const [newValue, setNewValue] = useState(q.key?.value != null ? String(q.key.value) : '');
   const [newAccepted, setNewAccepted] = useState((q.key?.accepted ?? []).join('\n'));
@@ -69,16 +81,8 @@ const MarkRow: React.FC<{ q: ReviewQuestion; n: number; attemptId: string; testI
   };
 
   return (
-    <Card className={`p-5 ${pending ? 'border-amber-300' : ''}`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="text-xs text-gray-500">Question {n} · {TYPE_LABEL[q.type]} · {q.topic || 'No topic'}</p>
-        <div className="flex items-center gap-2">
-          {pending && <Chip tone="amber">Needs marking</Chip>}
-          {q.grading === 'REVIEWED' && <Chip tone="blue">Marked by hand</Chip>}
-          <span className="text-sm font-bold">{q.awarded == null || pending ? '–' : q.awarded} / {q.marks}</span>
-        </div>
-      </div>
-      <p className="mt-2 whitespace-pre-wrap text-secondary">{q.body.prompt}</p>
+    <div>
+      <p className="whitespace-pre-wrap text-sm text-secondary">{q.body.prompt}</p>
       {q.body.snippet && <pre className="mt-2 overflow-x-auto rounded-xl bg-gray-900 p-3 text-sm text-gray-100"><code>{q.body.snippet}</code></pre>}
       {(q.type === 'CODING' || q.type === 'SQL' || q.type === 'DATA_SCIENCE') && (
         <div className="mt-3">
@@ -92,7 +96,10 @@ const MarkRow: React.FC<{ q: ReviewQuestion; n: number; attemptId: string; testI
         <div className="rounded-xl bg-emerald-50 p-3"><dt className="text-xs text-emerald-700">{auto ? 'Answer key' : 'Marking guide'}</dt>
           <dd className="whitespace-pre-wrap font-medium">{auto ? (keyOf(q) || '—') : (q.key?.rubric || q.key?.explanation || '—')}</dd></div>
       </dl>
-      {canGrade && (
+      {canGrade && !changing && (
+        <button type="button" onClick={() => setChanging(true)} className="mt-3 text-sm font-semibold text-primary underline">Change the marks or add a comment</button>
+      )}
+      {canGrade && changing && (
         <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-gray-100 pt-4">
           <label className="text-sm"><span className="mb-1 block text-gray-500">Marks (max {q.marks})</span>
             <input type="number" step="0.5" min={-q.negative} max={q.marks} value={marks} onChange={e => setMarks(e.target.value)} className={`${field} w-28`} /></label>
@@ -118,7 +125,7 @@ const MarkRow: React.FC<{ q: ReviewQuestion; n: number; attemptId: string; testI
           <Button busy={busy} disabled={!reason.trim()} onClick={regrade}>Correct the key and re-mark</Button>
         </div>
       )}
-    </Card>
+    </div>
   );
 };
 
@@ -137,9 +144,35 @@ const AttemptReview: React.FC<{ attemptId: string; canGrade: boolean; canManage:
     try { await run(reason.trim()); toast.success('Done.'); load(); } catch (err) { toast.error(toPortalError(err).message); }
   };
 
+  const [tab, setTab] = useState<'answers' | 'happened'>('answers');
+  const [filter, setFilter] = useState('ALL');
+  const [openParts, setOpenParts] = useState<Record<number, boolean>>({ 0: true });
+  const [openQ, setOpenQ] = useState<Record<string, boolean>>({});
+  // The paper part by part, in the order this student saw it. An older server sends no parts: then it is one part.
+  const parts = useMemo(() => {
+    if (!r) return [];
+    const byId = new Map(r.questions.map(q => [q.id, q]));
+    const groups = r.parts?.length ? r.parts : [{ title: 'Questions', countBest: null, questionIds: r.questions.map(q => q.id) }];
+    let n = 0;
+    return groups.map((g, gi) => {
+      const rows = g.questionIds.map(id => byId.get(id)).filter((q): q is ReviewQuestion => !!q).map(q => ({ q, n: ++n, outcome: outcomeOf(q) }));
+      return { rows, total: totalOf(g.title || `Part ${gi + 1}`, rows.map(x => ({ outcome: x.outcome, awarded: x.q.awarded ?? 0, marks: x.q.marks })), g.countBest) };
+    });
+  }, [r]);
+  // What is waiting to be marked is opened for the marker, once, when the attempt arrives.
+  useEffect(() => {
+    const waiting = parts.flatMap((p, pi) => p.rows.filter(x => x.outcome === 'PENDING').map(x => ({ pi, id: x.q.id })));
+    if (waiting.length === 0) return;
+    setOpenParts(o => ({ ...o, ...Object.fromEntries(waiting.map(w => [w.pi, true])) }));
+    setOpenQ(o => ({ ...o, ...Object.fromEntries(waiting.map(w => [w.id, true])) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r?.attemptId]);
+
   if (error) return <ErrorNote onRetry={load}>{error}</ErrorNote>;
   if (!r) return <Spinner />;
   const running = r.status === 'IN_PROGRESS';
+  const all = parts.flatMap(p => p.rows);
+  const allOpen = parts.every((_, i) => openParts[i]);
 
   return (
     <div className="space-y-4">
@@ -174,6 +207,18 @@ const AttemptReview: React.FC<{ attemptId: string; canGrade: boolean; canManage:
         )}
       </Card>
 
+      {!running && <PartCards parts={parts.map(p => p.total)} onPick={i => { setTab('answers'); setOpenParts(o => ({ ...o, [i]: true })); window.setTimeout(() => document.getElementById(`ar-part-${i}`)?.scrollIntoView({ behavior: 'smooth' }), 60); }} />}
+
+      <div role="tablist" aria-label="What to look at" className="flex gap-1 border-b border-gray-200">
+        {([['answers', `Answers (${r.questions.length})`], ['happened', `What happened (${r.strikes} warning${r.strikes === 1 ? '' : 's'}${(r.photos ?? []).length ? `, ${(r.photos ?? []).length} photos` : ''})`]] as const).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tab === id ? 'border-primary text-primary' : 'border-transparent text-gray-600 hover:text-secondary'}`}>{label}</button>
+        ))}
+      </div>
+
+      {tab === 'happened' && (
+        <div className="space-y-4">
+          {r.events.length === 0 && !r.camera && <Card className="p-5 text-sm text-gray-600">Nothing was recorded: the student stayed on the test throughout.</Card>}
       {r.camera && (
         <Card className="p-5">
           <h4 className="font-bold text-secondary">Camera photos</h4>
@@ -224,8 +269,42 @@ const AttemptReview: React.FC<{ attemptId: string; canGrade: boolean; canManage:
         </Card>
       )}
 
-      {running ? <ErrorNote>The student is still sitting this test. Answers appear here after it is submitted.</ErrorNote>
-        : r.questions.map((q, i) => <MarkRow key={`${q.id}-${q.awarded}-${q.grading}`} q={q} n={i + 1} attemptId={attemptId} testId={r.testId} canGrade={canGrade} onDone={load} />)}
+        </div>
+      )}
+
+      {tab === 'answers' && (running ? <ErrorNote>The student is still sitting this test. Answers appear here after it is submitted.</ErrorNote> : (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <AnswerFilter value={filter} onChange={setFilter} options={[
+              { id: 'ALL', label: 'All', count: r.questions.length },
+              { id: 'PENDING', label: 'To mark', count: all.filter(x => x.outcome === 'PENDING').length },
+              { id: 'WRONG', label: 'Wrong', count: all.filter(x => x.outcome === 'WRONG' || x.outcome === 'PARTIAL').length },
+              { id: 'SKIPPED', label: 'Not answered', count: all.filter(x => x.outcome === 'SKIPPED').length },
+              { id: 'CORRECT', label: 'Correct', count: all.filter(x => x.outcome === 'CORRECT').length },
+            ]} />
+            <button type="button" className="text-sm font-semibold text-primary underline" onClick={() => setOpenParts(Object.fromEntries(parts.map((_, i) => [i, !allOpen])))}>{allOpen ? 'Close every part' : 'Open every part'}</button>
+          </div>
+          {parts.map((p, pi) => {
+            const shown = p.rows.filter(x => filter === 'ALL' || x.outcome === filter || (filter === 'WRONG' && x.outcome === 'PARTIAL'));
+            if (filter !== 'ALL' && shown.length === 0) return null;
+            return (
+              <PartSection key={pi} id={`ar-part-${pi}`} total={p.total} open={filter !== 'ALL' || !!openParts[pi]} onToggle={() => setOpenParts(o => ({ ...o, [pi]: !o[pi] }))}>
+                {shown.map(x => (
+                  <QuestionLine key={`${x.q.id}-${x.q.awarded}-${x.q.grading}`} n={x.n} outcome={x.outcome} text={firstLine(x.q.body.prompt, lab(x.q) ? x.q.title : null)}
+                    kind={TYPE_LABEL[x.q.type]} marks={`${x.q.awarded == null || x.outcome === 'PENDING' ? '–' : x.q.awarded} / ${x.q.marks}`}
+                    answer={lab(x.q) || x.outcome === 'SKIPPED' ? undefined
+                      : x.outcome === 'CORRECT' ? <>answered <strong>{short(answerOf(x.q))}</strong></>
+                      : <>answered <strong>{short(answerOf(x.q))}</strong>{keyOf(x.q) ? <>, correct is <strong>{short(keyOf(x.q))}</strong></> : null}</>}
+                    badge={x.q.grading === 'REVIEWED' ? <Chip tone="blue">Marked by hand</Chip> : x.outcome === 'PENDING' ? <Chip tone="amber">Needs marking</Chip> : undefined}
+                    open={!!openQ[x.q.id]} onToggle={() => setOpenQ(o => ({ ...o, [x.q.id]: !o[x.q.id] }))}>
+                    <MarkRow q={x.q} attemptId={attemptId} testId={r.testId} canGrade={canGrade} onDone={load} />
+                  </QuestionLine>
+                ))}
+              </PartSection>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 };

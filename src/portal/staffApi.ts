@@ -61,6 +61,8 @@ export interface AttemptReview {
   percent?: number | null; passed?: boolean | null; strikes: number; flagged: boolean; voided: boolean; extraSeconds: number;
   questions: ReviewQuestion[];
   events: { type: string; category: string; at: string; merged: number; durationMs?: number | null; detail?: string | null }[];
+  /** The paper's parts in this student's order. Missing on a reply from an older server. */
+  parts?: { title?: string | null; countBest?: number | null; questionIds: string[] }[];
   /** Whether the test was watched by camera, and the photos kept from this attempt. */
   camera?: boolean;
   photos?: { id: string; kind: string; counted: boolean; at: string }[];
