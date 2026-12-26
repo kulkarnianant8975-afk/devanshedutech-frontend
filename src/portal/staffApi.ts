@@ -112,6 +112,8 @@ export const staffApi = {
   test: (id: string) => get<StaffTest>(`/tests/${id}`),
   saveTest: (id: string | null, body: TestInput) => (id ? put<StaffTest>(`/tests/${id}`, body) : post<StaffTest>('/tests', body)),
   testAction: (id: string, action: 'publish' | 'unpublish' | 'close' | 'release' | 'unrelease') => post<StaffTest>(`/tests/${id}/${action}`),
+  /** The whole paper with its answers, for staff. */
+  answerKey: (id: string) => get<KeyedPaper>(`/tests/${id}/answer-key`),
   preview: (id: string) => get<{ test: { title: string; policy: string; durationSeconds: number }; sections: { id: string; title?: string; questions: { id: string; type: QuestionType; body: QuestionBody; marks: number; negative: number }[] }[] }>(`/tests/${id}/preview`),
   attempts: (id: string) => get<AttemptRow[]>(`/tests/${id}/attempts`),
   testBoard: (id: string, batchId?: string) => get<Board>(`/tests/${id}/leaderboard`, batchId ? { batchId } : undefined),
@@ -245,6 +247,11 @@ export interface QuickTestInput {
   instructions?: string | null;
 }
 export interface QuickTestMade { testId: string; title: string; status: string; questions: number; marks: number; tests?: number }
+/** A test's whole paper with its answers, as staff see it. */
+export interface KeyedPaper {
+  test: { id: string; title: string; policy: string; status: string; durationSeconds: number; questions: number; totalMarks: number; shuffled: boolean };
+  sections: { title?: string | null; countBest?: number | null; marks: number; questions: { id: string; type: QuestionType; title?: string | null; marks: number; body: QuestionBody; key?: AnswerKey | null }[] }[];
+}
 export interface ProjectMade { testId: string; title: string; metric: string; guessScore: number; modelScore: number; marks: number; minutes: number }
 export interface StaffDataset {
   /** The tests that hold a question built on this dataset. Empty: students do not have it yet. */

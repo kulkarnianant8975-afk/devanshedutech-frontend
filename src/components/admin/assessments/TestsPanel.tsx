@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Eye, FileUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Eye, FileUp, ListChecks, Plus, Trash2 } from 'lucide-react';
 import { Board, toPortalError } from '../../../portal/api';
 import {
   AttemptRow, BankQuestion, ConfigSection, ContentPack, RunnerStatus, StaffCourse, StaffSeries, StaffTest, TestInput, emptyConfig, fromLocalInput, staffApi, toLocalInput,
@@ -10,6 +10,7 @@ import AttemptReview from './AttemptReview';
 import TestInsights from './TestInsights';
 import SimpleTest from './SimpleTest';
 import ImportTest from './ImportTest';
+import AnswerKey from './AnswerKey';
 
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 const KINDS = ['DAILY_PRACTICE', 'TOPIC_QUIZ', 'SECTIONAL', 'MOCK', 'FINAL', 'CODING_CHALLENGE', 'SQL_LAB', 'DATA_SCIENCE_PROJECT'];
@@ -347,6 +348,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
   /** The one-screen maker. `series` is null when the test goes into the course's own "Class tests" group. */
   const [simple, setSimple] = useState<{ series: StaffSeries | null } | null>(null);
   const [importing, setImporting] = useState(false);
+  const [keyOf, setKeyOf] = useState<StaffTest | null>(null);
   const [newSeries, setNewSeries] = useState({ title: '', batchId: '' });
   const [seriesBoard, setSeriesBoard] = useState<{ id: string; board: Board } | null>(null);
   const [packs, setPacks] = useState<ContentPack[]>([]);
@@ -379,6 +381,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
     return <SimpleTest course={course} series={simple.series} runner={runner} onClose={() => { setSimple(null); load(); }}
       onFullForm={simple.series ? () => { const chosen = simple.series!; setSimple(null); setEditing({ series: chosen, test: null }); } : undefined} />;
   }
+  if (keyOf) return <AnswerKey test={keyOf} onClose={() => setKeyOf(null)} />;
   if (importing) return <ImportTest course={course} onClose={() => { setImporting(false); load(); }} />;
   if (editing) return <TestEditor course={course} series={editing.series} test={editing.test} onClose={() => { setEditing(null); load(); }} />;
   if (running) return <TestRunner course={course} test={running} canManage={canManage} canGrade={canGrade} onClose={() => { setRunning(null); load(); }} />;
@@ -468,6 +471,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
                   </div>
                   <div className="flex items-center gap-2">
                     {statusChip(t)}
+                    <Button tone="ghost" onClick={() => setKeyOf(t)} title="See every question of this test with its correct answer"><ListChecks size={15} aria-hidden="true" /> Questions &amp; answers</Button>
                     {canManage && <Button tone="ghost" onClick={async () => { try { setEditing({ series: s, test: await staffApi.test(t.id) }); } catch (err) { toast.error(toPortalError(err).message); } }}>Edit</Button>}
                     {t.status !== 'DRAFT' && <Button tone="dark" onClick={() => setRunning(t)}>{t.closed ? 'Results' : 'Monitor'}</Button>}
                   </div>
