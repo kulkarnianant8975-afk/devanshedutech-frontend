@@ -18,10 +18,17 @@ const keyOf = (q: ReviewQuestion) => {
   return (k.accepted ?? []).join('  or  ');
 };
 
+const PHOTO_LABEL: Record<string, string> = {
+  PHONE: 'Phone seen', PEOPLE: 'Another person seen', NO_FACE: 'Nobody at the seat', LOOKING_AWAY: 'Looking to the side', START: 'At the start', ROUTINE: 'Routine photo',
+};
+
 const EVENT_LABEL: Record<string, string> = {
   VISIBILITY_HIDDEN: 'Left the page (another tab, or minimised)', WINDOW_LEFT: 'Switched to another window or app', FULLSCREEN_EXIT: 'Left fullscreen', WINDOW_BLUR: 'Window lost focus for a moment (not counted)',
   CLIPBOARD_BLOCKED: 'Copy or paste blocked', CONFLICTING_SESSION: 'Continued on another tab or device',
   RECONNECT: 'Came back after a break', OFFLINE: 'Connection lost', AUTO_SUBMITTED: 'Test submitted automatically',
+  CAMERA_PHONE: 'Camera: a phone was seen', CAMERA_PEOPLE: 'Camera: another person was seen', CAMERA_NO_FACE: 'Camera: nobody at the seat',
+  CAMERA_OFF: 'Camera switched off or covered', CAMERA_LOOKING_AWAY: 'Camera: looking to the side for a while (not counted)',
+  CAMERA_ON: 'Camera on', CAMERA_NONE: 'No camera on this computer, or not allowed', CAMERA_NO_AI: 'Camera on, but this computer could not run the checking (photos only)',
 };
 
 /** One question's marking row. A marker gives marks and a comment; a wrong key can be corrected for everyone. */
@@ -167,10 +174,34 @@ const AttemptReview: React.FC<{ attemptId: string; canGrade: boolean; canManage:
         )}
       </Card>
 
+      {r.camera && (
+        <Card className="p-5">
+          <h4 className="font-bold text-secondary">Camera photos</h4>
+          {(r.photos ?? []).length === 0
+            ? <p className="text-sm text-gray-600">{r.events.some(e => e.type.includes('CAMERA_NONE')) ? 'This student had no camera, or did not allow it. Nothing was photographed.' : 'No photo has arrived yet.'}</p>
+            : (
+              <>
+                <p className="text-xs text-gray-500">A red frame is a moment that counted as a warning: look at the picture before you decide anything. The others are routine photos. Photos are deleted after 30 days.</p>
+                <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                  {(r.photos ?? []).map(p => (
+                    <a key={p.id} href={staffApi.cameraPhotoUrl(p.id)} target="_blank" rel="noopener noreferrer"
+                      className={`block overflow-hidden rounded-xl border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${p.counted ? 'border-red-500' : p.kind === 'LOOKING_AWAY' ? 'border-amber-400' : 'border-gray-200'}`}>
+                      <img src={staffApi.cameraPhotoUrl(p.id)} alt={`${PHOTO_LABEL[p.kind] ?? p.kind}, ${new Date(p.at).toLocaleTimeString()}`} loading="lazy" className="aspect-[4/3] w-full bg-gray-100 object-cover" />
+                      <span className={`block px-2 py-1 text-xs ${p.counted ? 'bg-red-50 font-semibold text-red-800' : 'text-gray-600'}`}>
+                        {PHOTO_LABEL[p.kind] ?? p.kind} · {new Date(p.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </>
+            )}
+        </Card>
+      )}
+
       {r.events.length > 0 && (
         <Card className="p-5">
           <h4 className="font-bold text-secondary">What happened during the attempt</h4>
-          <p className="text-xs text-gray-500">Warnings: {r.strikes}. Lost focus and connection drops are listed but never counted as warnings.</p>
+          <p className="text-xs text-gray-500">Warnings: {r.strikes}. A window that lost focus for a moment, looking to the side and connection drops are listed but never counted.</p>
           <ul className="mt-2 space-y-1 text-sm">
             {r.events.map((e, i) => (
               <li key={i} className="flex flex-wrap gap-x-2">

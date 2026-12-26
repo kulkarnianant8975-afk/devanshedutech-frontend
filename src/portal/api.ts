@@ -136,7 +136,7 @@ export interface LabStatus { available: boolean; languages: string[]; sql: boole
 
 export interface PaperView {
   attemptId: string; status: string; lease: string | null; resumed?: boolean;
-  test: { id: string; title: string; kind: string; policy: 'PRACTICE' | 'STANDARD' | 'STRICT'; courseId: string; allowedTools?: string | null; strikeThreshold: number; autoSubmitAt?: number };
+  test: { id: string; title: string; kind: string; policy: 'PRACTICE' | 'STANDARD' | 'STRICT'; courseId: string; allowedTools?: string | null; strikeThreshold: number; autoSubmitAt?: number; camera?: boolean };
   sections: PaperSection[];
   answers: Record<string, SavedAnswer>;
   startedAt: string; deadlineAt: string; serverNow: string; strikes: number;
@@ -164,6 +164,8 @@ export interface TestDetails extends TestCard {
   questions: number; totalMarks: number; negativeMarking: boolean; passPercent: number;
   rankingPolicy: 'UNRANKED' | 'FIRST' | 'BEST'; releaseAt?: string | null; strikeThreshold: number;
   autoSubmitOnStrikes: boolean; autoSubmitAt?: number; lateStartRule: string; labs?: string[];
+  /** The exam is watched by the student's own camera. */
+  camera?: boolean;
   attempts: { id: string; number: number; status: string; submittedAt?: string | null; receiptId?: string | null }[];
   serverNow: string;
 }
@@ -314,6 +316,13 @@ export const portalApi = {
   save: (attemptId: string, leaseId: string, items: SaveItem[]) =>
     http.put<{ saved: SaveResult[]; serverNow: string; deadlineAt: string }>(
       `/portal/attempts/${attemptId}/answers`, { items }, lease(leaseId)).then(r => r.data),
+  /** One photo from the student's own camera during a watched exam. Live video is never sent. */
+  cameraPhoto: (attemptId: string, leaseId: string, kind: string, photo: Blob) => {
+    const form = new FormData();
+    form.append('kind', kind);
+    form.append('photo', photo, 'frame.jpg');
+    return http.post<EventResult>(`/portal/attempts/${attemptId}/camera`, form, { ...lease(leaseId), timeout: 30000 }).then(r => r.data);
+  },
   event: (attemptId: string, leaseId: string, type: string, durationMs?: number, detail?: string) =>
     http.post<EventResult>(`/portal/attempts/${attemptId}/events`, { type, durationMs, detail }, lease(leaseId)).then(r => r.data),
   heartbeat: (attemptId: string, leaseId: string) =>

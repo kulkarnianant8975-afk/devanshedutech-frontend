@@ -21,6 +21,8 @@ export interface TestConfig {
   autoSubmitOnStrikes: boolean; showSolutions: boolean; floorAtZero: boolean; sections: ConfigSection[];
   /** Leaving the test this many times submits it. 0 = never. Missing on older tests, which use 5. */
   autoSubmitAfter?: number | null;
+  /** Students are watched by their own camera during the exam. */
+  camera?: boolean | null;
 }
 export interface StaffTest {
   id: string; seriesId: string; courseId: string; title: string; kind: string; policy: 'PRACTICE' | 'STANDARD' | 'STRICT';
@@ -42,6 +44,10 @@ export interface AttemptRow {
   deadlineAt: string; submittedAt?: string | null; finalizedBy?: string | null; answered: number; questions: number;
   lastSaveAt?: string | null; online: boolean; lastSeenAt?: string | null; strikes: number; flagged: boolean; extraSeconds: number;
   voided: boolean; score?: number | null; maxScore?: number | null; percent?: number | null; passed?: boolean | null; toMark: number;
+  /** On a camera-watched test: ON once a photo has arrived, NONE when the student has no camera, WAITING before either. */
+  camera?: 'ON' | 'NONE' | 'WAITING' | null;
+  /** How many moments the camera counted (a phone, a second person, an empty seat). */
+  cameraFlags?: number;
 }
 
 export interface ReviewQuestion {
@@ -55,6 +61,9 @@ export interface AttemptReview {
   percent?: number | null; passed?: boolean | null; strikes: number; flagged: boolean; voided: boolean; extraSeconds: number;
   questions: ReviewQuestion[];
   events: { type: string; category: string; at: string; merged: number; durationMs?: number | null; detail?: string | null }[];
+  /** Whether the test was watched by camera, and the photos kept from this attempt. */
+  camera?: boolean;
+  photos?: { id: string; kind: string; counted: boolean; at: string }[];
   history: { at: string; kind: string; questionId?: string | null; oldScore?: number | null; newScore?: number | null; reason?: string | null; by?: string | null }[];
 }
 
@@ -114,6 +123,8 @@ export const staffApi = {
   testAction: (id: string, action: 'publish' | 'unpublish' | 'close' | 'release' | 'unrelease') => post<StaffTest>(`/tests/${id}/${action}`),
   /** Marks every program, query and notebook of a test again, for the students who have finished. */
   remarkLabs: (id: string) => post<{ students: number; answers: number }>(`/tests/${id}/remark-labs`),
+  /** Where a photo from a camera-watched exam is served from, for an <img>. */
+  cameraPhotoUrl: (photoId: string) => `${http.defaults.baseURL}/portal/admin/camera/${photoId}`,
   /** The whole paper with its answers, for staff. */
   answerKey: (id: string) => get<KeyedPaper>(`/tests/${id}/answer-key`),
   preview: (id: string) => get<{ test: { title: string; policy: string; durationSeconds: number }; sections: { id: string; title?: string; questions: { id: string; type: QuestionType; body: QuestionBody; marks: number; negative: number }[] }[] }>(`/tests/${id}/preview`),
@@ -247,6 +258,8 @@ export interface QuickTestInput {
   strict?: boolean | null;
   /** The teacher's own instructions, shown to students before they start. */
   instructions?: string | null;
+  /** For an exam: watch each student by their own camera. */
+  camera?: boolean | null;
 }
 export interface QuickTestMade { testId: string; title: string; status: string; questions: number; marks: number; tests?: number }
 /** A test's whole paper with its answers, as staff see it. */

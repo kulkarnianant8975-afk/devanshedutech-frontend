@@ -43,6 +43,7 @@ const ImportTest: React.FC<{ course: StaffCourse; onClose: () => void }> = ({ co
   const [minutes, setMinutes] = useState(60);
   const [batchIds, setBatchIds] = useState<string[]>([]);
   const [strict, setStrict] = useState(true);
+  const [camera, setCamera] = useState(false);
   const [instructions, setInstructions] = useState('');
   const [opensAt, setOpensAt] = useState<string | null>(null);
   const [closesAt, setClosesAt] = useState<string | null>(fromLocalInput(quickDate(1, 21)));
@@ -85,7 +86,7 @@ const ImportTest: React.FC<{ course: StaffCourse; onClose: () => void }> = ({ co
     setProblem('');
     try {
       const body: QuickTestInput = {
-        courseId: course.id, batchIds, title: title.trim(), mode: exam ? 'EXAM' : 'PRACTICE', minutes, strict: exam && strict, instructions: instructions.trim() || null,
+        courseId: course.id, batchIds, title: title.trim(), mode: exam ? 'EXAM' : 'PRACTICE', minutes, strict: exam && strict, camera: exam && camera, instructions: instructions.trim() || null,
         attempts: file.attempts ?? (exam ? 1 : 3), opensAt, closesAt: exam ? closesAt : null, publish, sections: file.sections,
         syllabus: file.syllabus ?? null, shuffleQuestions: !!file.shuffleQuestions, shuffleOptions: !!file.shuffleOptions, passPercent: file.passPercent ?? 40,
       };
@@ -187,6 +188,11 @@ const ImportTest: React.FC<{ course: StaffCourse; onClose: () => void }> = ({ co
               <input type="checkbox" className="mt-1 accent-[#FF6A00]" checked={strict} onChange={e => setStrict(e.target.checked)} />
               <span><span className="font-semibold text-secondary">Strict exam: no copy-paste, and fullscreen</span><br />
                 <span className="text-xs text-gray-600">Copy, cut, paste and right-click are switched off, so every answer and program is typed by the student. The exam fills the screen, and leaving fullscreen counts as leaving the page.</span></span>
+            </label>
+            <label className={cx('mt-2 flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm', camera ? 'border-primary bg-orange-50' : 'border-gray-200')}>
+              <input type="checkbox" className="mt-1 accent-[#FF6A00]" checked={camera} onChange={e => setCamera(e.target.checked)} />
+              <span><span className="font-semibold text-secondary">Watch by camera</span><br />
+                <span className="text-xs text-gray-600">Each student&apos;s own camera is checked by a program on their computer. A phone in the picture, a second person or an empty seat gives a warning with a photo, and counts towards the 5. Students agree to it before starting. A computer with no camera can still start and is shown to you as &ldquo;No camera&rdquo;, so seat those students where you can see them.</span></span>
             </label>
             <label htmlFor="it-ins" className="mt-3 block text-sm font-semibold text-secondary">Your own instructions for students (optional)</label>
             <p className="mb-1.5 text-xs text-gray-500">Shown first on the instructions screen. Example: Keep your ID card on the desk. Rough work on paper only.</p>

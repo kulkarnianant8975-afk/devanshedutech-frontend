@@ -15,6 +15,7 @@ import {
 import { Button, Card, Chip, ErrorNote, Spinner, TYPE_LABEL, cx, formatWhen, GRADING_LABEL, useDialogFocus } from '../ui';
 import { fullscreenSupported } from './TestDetails';
 import { InstructionsDialog } from './ExamInstructions';
+import { PhotoKind, useCameraWatch } from '../proctor/cameraWatch';
 
 /** How long the test's window may be out of use before it counts as leaving the test. Shorter than this is a flicker. */
 const LEFT_WINDOW_MS = 2000;
@@ -308,17 +309,35 @@ const Exam: React.FC = () => {
 
   // ---------------------------------------------------------------- integrity and connection
 
+  /** What the server said about something the page or the camera reported: a warning, or the end of the exam. */
+  const applyResult = useCallback((res: Awaited<ReturnType<typeof portalApi.event>>, camera = false) => {
+    setStrikes(res.strikes);
+    if (res.action === 'SUBMITTED') { setNotice(null); return finish(); }
+    if (res.message && (res.action === 'WARN' || res.action === 'FLAGGED')) {
+      const last = res.threshold - res.strikes === 1 && (paperRef.current?.test.autoSubmitAt ?? 0) > 0;
+      setNotice({ tone: 'warn', title: last ? 'Last warning' : res.action === 'FLAGGED' ? 'Your instructor will review this attempt' : camera ? 'The camera saw something' : 'Please stay on the test', message: res.message });
+    }
+  }, [finish]);
+
   const sendEvent = useCallback(async (type: string, durationMs?: number, detail?: string) => {
     if (!attemptRef.current || !leaseRef.current || phaseRef.current !== 'running') return;
-    try {
-      const res = await portalApi.event(attemptRef.current, leaseRef.current, type, durationMs, detail);
-      setStrikes(res.strikes);
-      if (res.action === 'SUBMITTED') { setNotice(null); return finish(); }
-      if (res.message && (res.action === 'WARN' || res.action === 'FLAGGED')) {
-        setNotice({ tone: 'warn', title: res.threshold - res.strikes === 1 && (paperRef.current?.test.autoSubmitAt ?? 0) > 0 ? 'Last warning' : res.action === 'FLAGGED' ? 'Your instructor will review this attempt' : 'Please stay on the test', message: res.message });
-      }
-    } catch (err) { handleRefusal(err); }
-  }, [finish, handleRefusal]);
+    try { applyResult(await portalApi.event(attemptRef.current, leaseRef.current, type, durationMs, detail)); }
+    catch (err) { handleRefusal(err); }
+  }, [applyResult, handleRefusal]);
+
+  // ---------------------------------------------------------------- the camera watch
+
+  const sendPhoto = useCallback(async (kind: PhotoKind, photo: Blob) => {
+    if (!attemptRef.current || !leaseRef.current || phaseRef.current !== 'running') return;
+    try { applyResult(await portalApi.cameraPhoto(attemptRef.current, leaseRef.current, kind, photo), true); }
+    catch (err) {
+      // A photo that could not be sent is not worth interrupting an exam for; a refusal that ends the session is.
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 401 || status === 409 || status === 410) handleRefusal(err);
+    }
+  }, [applyResult, handleRefusal]);
+  const cameraWatched = phase === 'running' && watched && !!paper?.test.camera;
+  const { videoRef: cameraVideo, state: cameraState } = useCameraWatch(cameraWatched, sendPhoto, sendEvent);
 
   useEffect(() => {
     if (phase !== 'running') return;
@@ -574,7 +593,7 @@ const Exam: React.FC = () => {
             <p className="truncate font-bold text-secondary">{paper.test.title}</p>
             <p className="text-xs text-gray-500">
               {strict ? 'Strict exam' : policy === 'PRACTICE' ? 'Practice' : 'Exam'}
-              {watched && strikes > 0 ? ` · left the test ${strikes} of ${paper.test.autoSubmitAt || paper.test.strikeThreshold} times` : ''}
+              {watched && strikes > 0 ? (paper.test.camera ? ` · warning ${strikes} of ${paper.test.autoSubmitAt || paper.test.strikeThreshold}` : ` · left the test ${strikes} of ${paper.test.autoSubmitAt || paper.test.strikeThreshold} times`) : ''}
             </p>
           </div>
 
@@ -608,6 +627,18 @@ const Exam: React.FC = () => {
           </p>
         )}
       </header>
+
+      {paper.test.camera && watched && (
+        // The student always sees what the camera sees, and that it is on.
+        <div className="fixed bottom-3 left-3 z-20 w-36 overflow-hidden rounded-xl border border-gray-300 bg-white shadow-lg print:hidden" aria-live="polite">
+          <video ref={cameraVideo} muted playsInline className={cx('block h-[6.75rem] w-full -scale-x-100 bg-gray-900 object-cover', cameraState !== 'on' && 'hidden')} aria-label="Your camera" />
+          <p className={cx('px-2 py-1 text-center text-[11px] font-semibold', cameraState === 'on' ? 'text-emerald-700' : 'text-amber-800')}>
+            {cameraState === 'on' ? <><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-500 align-middle" aria-hidden="true" />Camera on</>
+              : cameraState === 'starting' ? 'Starting the camera…'
+              : 'No camera. Your teacher has been told.'}
+          </p>
+        </div>
+      )}
 
       <div className={cx('mx-auto grid gap-6 px-4 py-6', lab ? 'max-w-[1700px] grid-cols-[minmax(0,1fr)]' : 'max-w-6xl lg:grid-cols-[minmax(0,1fr)_280px]')}>
         {/* min-w-0: a long line of code scrolls inside its editor and never widens the page. */}

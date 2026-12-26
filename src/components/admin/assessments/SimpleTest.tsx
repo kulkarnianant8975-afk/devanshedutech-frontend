@@ -302,8 +302,8 @@ const quickDate = (daysAhead: number, hour: number) => {
   return toLocalInput(d.toISOString());
 };
 
-interface Settings { title: string; mode: 'PRACTICE' | 'EXAM'; minutes: number; attempts: number; batchIds: string[]; closesAt: string | null; strict: boolean }
-const FRESH: Settings = { title: '', mode: 'PRACTICE', minutes: 30, attempts: 3, batchIds: [], closesAt: null, strict: true };
+interface Settings { title: string; mode: 'PRACTICE' | 'EXAM'; minutes: number; attempts: number; batchIds: string[]; closesAt: string | null; strict: boolean; camera: boolean }
+const FRESH: Settings = { title: '', mode: 'PRACTICE', minutes: 30, attempts: 3, batchIds: [], closesAt: null, strict: true, camera: false };
 
 /**
  * A whole test on one screen: name it, type the questions, give it to the students.
@@ -365,7 +365,7 @@ const SimpleTest: React.FC<{ course: StaffCourse; series: StaffSeries | null; ru
     setBusy(publish ? 'publish' : 'draft');
     try {
       const result = await staffApi.quickTest({
-        courseId: course.id, seriesId: series?.id ?? null, batchIds: series ? [] : settings.batchIds, strict: settings.mode === 'EXAM' && settings.strict, title: settings.title.trim(), mode: settings.mode,
+        courseId: course.id, seriesId: series?.id ?? null, batchIds: series ? [] : settings.batchIds, strict: settings.mode === 'EXAM' && settings.strict, camera: settings.mode === 'EXAM' && settings.camera, title: settings.title.trim(), mode: settings.mode,
         minutes: settings.minutes, attempts: settings.attempts, closesAt: settings.mode === 'EXAM' ? settings.closesAt : null, publish,
         questions: drafts.map(d => toQuestion(d, sets)),
       });
@@ -459,6 +459,13 @@ const SimpleTest: React.FC<{ course: StaffCourse; series: StaffSeries | null; ru
             <input type="checkbox" className="mt-1 accent-[#FF6A00]" checked={settings.strict} onChange={e => setSettings({ ...settings, strict: e.target.checked })} />
             <span><span className="font-semibold text-secondary">Strict exam: no copy-paste, and fullscreen</span><br />
               <span className="text-xs text-gray-600">Copy, cut, paste and right-click are switched off, and the exam fills the screen. Students read and accept all the rules before the timer starts.</span></span>
+          </label>
+        )}
+        {exam && (
+          <label className={cx('flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm', settings.camera ? 'border-primary bg-orange-50' : 'border-gray-200')}>
+            <input type="checkbox" className="mt-1 accent-[#FF6A00]" checked={settings.camera} onChange={e => setSettings({ ...settings, camera: e.target.checked })} />
+            <span><span className="font-semibold text-secondary">Watch by camera</span><br />
+              <span className="text-xs text-gray-600">A phone in the picture, a second person or an empty seat gives a warning with a photo, and counts towards the 5. A computer with no camera can still start and is shown to you as &ldquo;No camera&rdquo;.</span></span>
           </label>
         )}
       </Card>

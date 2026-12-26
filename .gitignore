@@ -17,3 +17,7 @@ devanshedutech-backend/
 # without a deploy. The poster frames under public/images/reviews are committed: they are ~50 KB
 # each and the page needs them immediately.
 public/student review video/
+
+# The camera watch's model files and WebAssembly (19 MB). Copied from node_modules and fetched
+# from Google's public model store by `npm run proctor:assets`; needed in public/ when building.
+public/proctor/

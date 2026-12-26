@@ -32,6 +32,8 @@ export default defineConfig(() => {
             /^\/daen/, /^\/dama/, /^\/aiengen/, /^\/aiengma/,
             /^\/englishlandingpage/, /^\/marathilandingpage/, /^\/masterclass-assets/,
           ],
+          // The camera-watch models are large and wanted by few: fetched when an exam asks for them, never precached.
+          globIgnores: ['**/proctor/**'],
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,

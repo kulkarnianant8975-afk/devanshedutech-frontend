@@ -99,6 +99,7 @@ const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: Sta
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.freeAccess} onChange={e => setForm({ ...form, freeAccess: e.target.checked })} className="accent-[#FF6A00]" /> Open to free-access students</label>
           <label className="flex items-center gap-2"><input type="checkbox" disabled={locked} checked={cfg.shuffleQuestions} onChange={e => setCfg({ shuffleQuestions: e.target.checked })} className="accent-[#FF6A00]" /> Shuffle questions</label>
           <label className="flex items-center gap-2"><input type="checkbox" disabled={locked} checked={cfg.shuffleOptions} onChange={e => setCfg({ shuffleOptions: e.target.checked })} className="accent-[#FF6A00]" /> Shuffle options</label>
+          <label className="flex items-center gap-2" title="Each student's own camera is checked on their computer. A phone, a second person or an empty seat gives a warning with a photo and counts like leaving the test. Not used for practice."><input type="checkbox" disabled={locked || form.policy === 'PRACTICE'} checked={!!cfg.camera} onChange={e => setCfg({ camera: e.target.checked })} className="accent-[#FF6A00]" /> Watch by camera</label>
           <label className="flex items-center gap-2"><input type="checkbox" disabled={locked} checked={cfg.showSolutions} onChange={e => setCfg({ showSolutions: e.target.checked })} className="accent-[#FF6A00]" /> Show answers after it closes</label>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
@@ -303,7 +304,7 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-gray-500">
                 <th className="py-1 font-medium">Student</th><th className="py-1 font-medium">Status</th><th className="py-1 font-medium">Answered</th>
-                <th className="py-1 font-medium">Last save</th><th className="py-1 font-medium">Warnings</th><th className="py-1 text-right font-medium">Score</th><th /></tr></thead>
+                <th className="py-1 font-medium">Last save</th><th className="py-1 font-medium">Warnings</th>{rows.some(r => r.camera) && <th className="py-1 font-medium">Camera</th>}<th className="py-1 text-right font-medium">Score</th><th /></tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.attemptId} className="border-t border-gray-100">
@@ -311,12 +312,17 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
                     <td>{r.status === 'IN_PROGRESS'
                       ? <Chip tone={r.online ? 'green' : 'red'}>{r.online ? 'Online' : 'Not connected'}</Chip>
                       : r.finalizedBy === 'POLICY'
-                        ? <Chip tone="red">Auto-submitted: left the test {r.strikes} times</Chip>
+                        ? <Chip tone="red">Auto-submitted after {r.strikes} warnings</Chip>
                         : <Chip tone={r.status === 'GRADED' ? 'gray' : 'amber'}>{r.status === 'GRADED' ? 'Submitted' : r.toMark ? `${r.toMark} to mark` : 'Submitted'}</Chip>}
                       {r.finalizedBy === 'EXPIRY' && <span className="ml-2 text-xs text-gray-500">time ran out</span>}</td>
                     <td>{r.answered} / {r.questions}</td>
                     <td className="text-gray-500">{r.lastSaveAt ? formatWhen(r.lastSaveAt) : '–'}</td>
                     <td>{r.strikes}{r.flagged && <Chip tone="red" className="ml-2">Review</Chip>}</td>
+                    {rows.some(x => x.camera) && (
+                      <td>{r.camera === 'NONE' ? <Chip tone="amber">No camera</Chip>
+                        : r.camera === 'ON' ? ((r.cameraFlags ?? 0) > 0 ? <Chip tone="red">{r.cameraFlags} seen by camera</Chip> : <Chip tone="green">On, nothing seen</Chip>)
+                        : <span className="text-xs text-gray-500">Not started yet</span>}</td>
+                    )}
                     <td className="text-right font-semibold">{r.status === 'IN_PROGRESS' || r.score == null ? '–' : `${r.score} / ${r.maxScore}`}</td>
                     <td className="text-right"><Button tone="ghost" onClick={() => setOpen(r.attemptId)}>Open</Button></td>
                   </tr>
