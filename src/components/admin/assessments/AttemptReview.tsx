@@ -19,7 +19,7 @@ const keyOf = (q: ReviewQuestion) => {
 };
 
 const EVENT_LABEL: Record<string, string> = {
-  VISIBILITY_HIDDEN: 'Left the page', FULLSCREEN_EXIT: 'Left fullscreen', WINDOW_BLUR: 'Window lost focus',
+  VISIBILITY_HIDDEN: 'Left the page (another tab, or minimised)', WINDOW_LEFT: 'Switched to another window or app', FULLSCREEN_EXIT: 'Left fullscreen', WINDOW_BLUR: 'Window lost focus for a moment (not counted)',
   CLIPBOARD_BLOCKED: 'Copy or paste blocked', CONFLICTING_SESSION: 'Continued on another tab or device',
   RECONNECT: 'Came back after a break', OFFLINE: 'Connection lost', AUTO_SUBMITTED: 'Test submitted automatically',
 };

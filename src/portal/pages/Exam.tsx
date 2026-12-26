@@ -16,6 +16,9 @@ import { Button, Card, Chip, ErrorNote, Spinner, TYPE_LABEL, cx, formatWhen, GRA
 import { fullscreenSupported } from './TestDetails';
 import { InstructionsDialog } from './ExamInstructions';
 
+/** How long the test's window may be out of use before it counts as leaving the test. Shorter than this is a flicker. */
+const LEFT_WINDOW_MS = 2000;
+
 type Phase = 'loading' | 'conflict' | 'running' | 'taken' | 'submitting' | 'done' | 'error';
 
 interface Notice { title: string; message: string; tone: 'warn' | 'info'; }
@@ -319,18 +322,35 @@ const Exam: React.FC = () => {
 
   useEffect(() => {
     if (phase !== 'running') return;
-    let hiddenAt = 0, offlineAt = 0, lastBlur = 0, lastClipboard = 0;
+    let hiddenAt = 0, offlineAt = 0, lastBlur = 0, lastClipboard = 0, blurAt = 0, hiddenWhileAway = false;
 
     const onVisibility = () => {
-      if (document.hidden) { hiddenAt = Date.now(); flush(); return; }
+      if (document.hidden) { hiddenAt = Date.now(); hiddenWhileAway = true; flush(); return; }
       if (watched && hiddenAt) sendEvent('VISIBILITY_HIDDEN', Date.now() - hiddenAt);
       hiddenAt = 0;
     };
-    // A blur with the page still visible is a weak signal (a system dialog, a second monitor).
+    // The window lost focus with the page still on screen: another program, another browser
+    // window, a second monitor. How long it lasted decides what it was. It is judged when the
+    // student comes back, as a change of tab is.
     const onBlur = () => {
-      if (!watched || document.hidden || Date.now() - lastBlur < 10_000) return;
-      lastBlur = Date.now();
-      sendEvent('WINDOW_BLUR');
+      if (!watched || document.hidden) return;
+      if (!blurAt) { blurAt = Date.now(); hiddenWhileAway = false; }
+    };
+    const onFocus = () => {
+      if (!blurAt) return;
+      const away = Date.now() - blurAt;
+      blurAt = 0;
+      if (!watched) return;
+      // A change of tab while away has already been reported by the page going hidden.
+      if (hiddenWhileAway) { hiddenWhileAway = false; return; }
+      if (away >= LEFT_WINDOW_MS) {
+        // Long enough to have been somewhere else: warned and counted like a change of tab.
+        sendEvent('WINDOW_LEFT', away);
+      } else if (Date.now() - lastBlur >= 10_000) {
+        // A flicker (a system pop-up, a slip of the mouse): noted for the teacher, never counted.
+        lastBlur = Date.now();
+        sendEvent('WINDOW_BLUR', away);
+      }
     };
     const onFullscreen = () => {
       if (!strict) return;
@@ -354,6 +374,7 @@ const Exam: React.FC = () => {
 
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('beforeunload', onUnload);
@@ -366,6 +387,7 @@ const Exam: React.FC = () => {
       // Everything goes back to normal the moment the exam screen is left.
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeunload', onUnload);

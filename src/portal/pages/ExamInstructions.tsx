@@ -27,7 +27,7 @@ export const InstructionList: React.FC<{ t: Details }> = ({ t }) => {
   points.push(t.negativeMarking ? <>A wrong answer <strong>loses marks</strong>. A question left empty does not.</> : <>There is <strong>no negative marking</strong>: a wrong answer loses nothing, so answer every question.</>);
   if (!practice) {
     points.push(<>You get <strong>{t.attemptsAllowed === 1 ? 'one try only' : `${t.attemptsAllowed} tries`}</strong>. After you press Submit you cannot change anything.</>);
-    points.push(<><strong>Do not switch to another tab, window or app.</strong> Every time you leave this page it is recorded with the time, and you get a warning.
+    points.push(<><strong>Do not switch to another tab, window or app</strong> (no Alt+Tab, no second window). Every time you leave this page it is recorded with the time, and you get a warning.
       {t.autoSubmitAt ? <> <strong>If you leave {t.autoSubmitAt} times, the exam is submitted automatically</strong> with what you had saved, and you cannot continue.</> : null}</>);
     if (strict) {
       points.push(<>The exam runs in <strong>fullscreen</strong>. Stay in fullscreen until you submit: leaving it counts as leaving the page.</>);
