@@ -35,7 +35,10 @@ export const InstructionList: React.FC<{ t: Details }> = ({ t }) => {
     }
     points.push(<>Use only what is on this page{t.allowedTools ? <>, and: {t.allowedTools}</> : ''}. No phone, no notes, no help from anyone, unless your teacher has said so.</>);
   }
-  if (coding) points.push(<>For a program: press <strong>Run</strong> to try your code, then press <strong>Submit for grading</strong> on that question. Your last submission is the one that is marked. Each hidden test that passes earns part of the marks.</>);
+  if (coding) {
+    points.push(<>For a program: press <strong>Run</strong> to try your code, then press <strong>Submit for grading</strong> on that question. Your last submission is the one that is marked. Each hidden test that passes earns part of the marks.</>);
+    points.push(<>Read the input <strong>exactly as the question gives it</strong>: when several values are on one line, read the line once and split it. Print <strong>only the answer</strong>, in the format shown. Words you put inside <code>input(&quot;...&quot;)</code> are not printed, so they do no harm.</>);
+  }
   if (sql) points.push(<>For an SQL query: press <strong>Run query</strong> to see the rows, then press <strong>Submit</strong> on that question. You are right when your query gives the same rows as the correct answer.</>);
   if (labs.length > 0) points.push(<>Use a <strong>laptop or desktop</strong>. The coding and SQL screens do not fit on a phone.</>);
   points.push(<>Your answers are <strong>saved automatically</strong>. If the internet drops, keep working: they are sent when it comes back.</>);

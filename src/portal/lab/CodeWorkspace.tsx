@@ -37,13 +37,37 @@ export const CaseList: React.FC<{ cases: CaseReport[] }> = ({ cases }) => (
             <div><dt className="text-xs text-gray-500">Input</dt><dd><pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 font-mono text-xs">{c.input || '(none)'}</pre></dd></div>
             <div><dt className="text-xs text-gray-500">Expected</dt><dd><pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 font-mono text-xs">{c.expected}</pre></dd></div>
             <div><dt className="text-xs text-gray-500">Your output</dt><dd><pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 font-mono text-xs">{c.actual ?? '(none)'}</pre></dd></div>
-            {c.stderr && <div className="sm:col-span-3"><dt className="text-xs text-gray-500">Error output</dt><dd><pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-red-50 p-2 font-mono text-xs text-red-800">{c.stderr}</pre></dd></div>}
+            {c.stderr && <div className="sm:col-span-3"><dt className="text-xs text-gray-500">Error output</dt><dd><pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-red-50 p-2 font-mono text-xs text-red-800">{c.stderr}</pre>{plainError(c.stderr) && <p className="mt-1 text-xs text-gray-700">{plainError(c.stderr)}</p>}</dd></div>}
           </dl>
         )}
       </li>
     ))}
   </ul>
 );
+
+/**
+ * What a common Python error means, in plain words. It explains the message the student is
+ * already looking at; it does not write the program for them.
+ */
+export const plainError = (stderr?: string | null): string | null => {
+  if (!stderr) return null;
+  const many = stderr.match(/ValueError: invalid literal for int\(\) with base 10: '([^']*)'/);
+  if (many) {
+    return /\s/.test(many[1].trim())
+      ? `In plain words: this line of input holds several values ('${many[1].trim().slice(0, 40)}'), so it cannot be turned into one whole number. Check in the question how the input is given.`
+      : `In plain words: '${many[1].slice(0, 40)}' is not a whole number, so int() cannot read it. Check which line of the input your program is reading here.`;
+  }
+  if (/ValueError: could not convert string to float/.test(stderr)) return 'In plain words: the text being read is not a number, so float() cannot read it. Check which line of the input your program is reading here.';
+  if (/EOFError/.test(stderr)) return 'In plain words: your program asked for more lines of input than the test gives. Check the input format in the question: several values may be on one line.';
+  if (/IndentationError|TabError/.test(stderr)) return 'In plain words: the spaces at the start of a line are not lined up. Lines inside the same block must start at the same position.';
+  if (/SyntaxError/.test(stderr)) return 'In plain words: Python could not read this line. Look for a missing bracket, quote or colon on that line or the line before.';
+  if (/NameError: name '([^']+)' is not defined/.test(stderr)) return `In plain words: the name '${stderr.match(/NameError: name '([^']+)'/)![1]}' is used before it is given a value, or it is spelled differently somewhere.`;
+  if (/IndexError/.test(stderr)) return 'In plain words: the program asked for a position that is not in the list or string. Remember that positions start at 0.';
+  if (/KeyError/.test(stderr)) return 'In plain words: the program looked up a key that is not in the dictionary.';
+  if (/TypeError: .*(int|str|list|NoneType)/.test(stderr)) return 'In plain words: two different kinds of value are being used together (for example text and a number). Convert one of them first.';
+  if (/ZeroDivisionError/.test(stderr)) return 'In plain words: the program divided by zero.';
+  return null;
+};
 
 const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptId, lease, practice, available, flushNow, api, arena, onGraded }) => {
   const spec = q.body.code ?? { languages: [] };
@@ -183,7 +207,7 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
                 {run.timeMs != null && <span className="text-xs text-gray-500">{run.timeMs} ms</span>}{run.memoryKb != null && <span className="text-xs text-gray-500">{Math.round(run.memoryKb / 1024)} MB peak</span>}</p>
               {run.compileError && <pre className="whitespace-pre-wrap rounded-lg bg-red-50 p-2 font-mono text-xs text-red-800">{run.compileError}</pre>}
               {run.stdout != null && <div><p className="text-xs text-gray-500">Output</p><pre className="whitespace-pre-wrap rounded-lg bg-white p-2 font-mono text-xs">{run.stdout || '(nothing printed)'}</pre></div>}
-              {run.stderr && <div><p className="text-xs text-gray-500">Error output</p><pre className="whitespace-pre-wrap rounded-lg bg-red-50 p-2 font-mono text-xs text-red-800">{run.stderr}</pre></div>}
+              {run.stderr && <div><p className="text-xs text-gray-500">Error output</p><pre className="whitespace-pre-wrap rounded-lg bg-red-50 p-2 font-mono text-xs text-red-800">{run.stderr}</pre>{plainError(run.stderr) && <p className="mt-1 text-xs text-gray-700">{plainError(run.stderr)}</p>}</div>}
             </div>
           ))}
           {tab === 'samples' && (!samples ? <p className="text-gray-500">Press Run samples to try the examples from the question.</p> : (

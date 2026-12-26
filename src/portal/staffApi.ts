@@ -112,6 +112,8 @@ export const staffApi = {
   test: (id: string) => get<StaffTest>(`/tests/${id}`),
   saveTest: (id: string | null, body: TestInput) => (id ? put<StaffTest>(`/tests/${id}`, body) : post<StaffTest>('/tests', body)),
   testAction: (id: string, action: 'publish' | 'unpublish' | 'close' | 'release' | 'unrelease') => post<StaffTest>(`/tests/${id}/${action}`),
+  /** Marks every program, query and notebook of a test again, for the students who have finished. */
+  remarkLabs: (id: string) => post<{ students: number; answers: number }>(`/tests/${id}/remark-labs`),
   /** The whole paper with its answers, for staff. */
   answerKey: (id: string) => get<KeyedPaper>(`/tests/${id}/answer-key`),
   preview: (id: string) => get<{ test: { title: string; policy: string; durationSeconds: number }; sections: { id: string; title?: string; questions: { id: string; type: QuestionType; body: QuestionBody; marks: number; negative: number }[] }[] }>(`/tests/${id}/preview`),

@@ -279,6 +279,13 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
           </div>
           {canManage && (
             <div className="flex flex-wrap gap-2">
+              {canGrade && (rows ?? []).some(r => r.status !== 'IN_PROGRESS') && (
+                <Button tone="ghost" title="Use this after the checker has been corrected. Marks given by hand are kept." onClick={async () => {
+                  if (!window.confirm('Mark every program and SQL answer of this test again, for the students who have finished?\n\nUse this after the checker has been corrected. Marks you gave by hand are kept. It takes a minute or two.')) return;
+                  try { const r = await staffApi.remarkLabs(test.id); toast.success(r.answers ? `${r.answers} answers of ${r.students} students are being marked again. Refresh in a minute.` : 'There was nothing to mark again.'); load(); }
+                  catch (err) { toast.error(toPortalError(err).message); }
+                }}>Mark programs again</Button>
+              )}
               {test.status === 'PUBLISHED' && !test.closed && <Button tone="ghost" onClick={() => action('close', 'Close this test now? Anyone still sitting it is submitted with what they have saved.')}>Close now</Button>}
               {test.closed && !test.resultsReleasedAt && test.policy !== 'PRACTICE' && <Button onClick={() => action('release', 'Release results and ranks to students now?')}>Release results</Button>}
               {test.resultsReleasedAt && <Button tone="ghost" onClick={() => action('unrelease', 'Hide the results from students again?')}>Withdraw results</Button>}
