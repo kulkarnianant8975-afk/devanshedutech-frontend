@@ -98,7 +98,7 @@ const TestDetails: React.FC = () => {
               {t.questions} question{t.questions === 1 ? '' : 's'}, {t.totalMarks} marks
               {t.sections.length > 1 && (
                 <ul className="mt-1 list-disc pl-5 text-gray-600">
-                  {t.sections.map((s, i) => <li key={i}>{s.title || `Section ${i + 1}`}: {s.questions} question{s.questions === 1 ? '' : 's'}, {s.marks} marks{s.mandatory ? ' (compulsory)' : ''}</li>)}
+                  {t.sections.map((s, i) => <li key={i}>{s.title || `Section ${i + 1}`}: {s.questions} question{s.questions === 1 ? '' : 's'}, {s.marks} marks{s.countBest ? ` (solve any ${s.countBest}; your best ${s.countBest} count)` : s.mandatory ? ' (compulsory)' : ''}</li>)}
                 </ul>
               )}
             </Row>

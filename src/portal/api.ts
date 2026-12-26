@@ -67,7 +67,11 @@ export interface PaperQuestion {
   id: string; version: number; type: QuestionType; title?: string | null; topic?: string | null;
   body: QuestionBody; marks: number; negative: number; partial?: string | null;
 }
-export interface PaperSection { id: string; title?: string | null; timeLimitSeconds?: number | null; mandatory: boolean; questions: PaperQuestion[]; }
+export interface PaperSection {
+  id: string; title?: string | null; timeLimitSeconds?: number | null; mandatory: boolean; questions: PaperQuestion[];
+  /** A "solve any N" section: only the N best answers count. */
+  countBest?: number | null;
+}
 /** A section with its own time limit. Its clock starts when the section is first opened. */
 export interface SectionTimer { limitSeconds: number; closesAt?: string | null; locked: boolean; }
 export type SectionTimers = Record<string, SectionTimer>;
@@ -156,7 +160,7 @@ export interface TestCard {
 
 export interface TestDetails extends TestCard {
   courseId: string; seriesId: string; syllabus?: string | null; allowedTools?: string | null; integrityRules?: string | null;
-  sections: { title?: string | null; questions: number; marks: number; mandatory: boolean }[];
+  sections: { title?: string | null; questions: number; marks: number; mandatory: boolean; countBest?: number | null }[];
   questions: number; totalMarks: number; negativeMarking: boolean; passPercent: number;
   rankingPolicy: 'UNRANKED' | 'FIRST' | 'BEST'; releaseAt?: string | null; strikeThreshold: number;
   autoSubmitOnStrikes: boolean; autoSubmitAt?: number; lateStartRule: string; labs?: string[];
@@ -195,7 +199,7 @@ export interface ResultQuestion {
 export interface ResultView extends Receipt {
   attemptNumber: number; courseId: string; seriesId: string; voided: boolean; released: boolean;
   score?: number; maxScore?: number; percent?: number; passed?: boolean | null; passPercent?: number; solutionsShown?: boolean;
-  sections?: { title?: string | null; awarded: number; max: number; seconds?: number | null; questions: ResultQuestion[] }[];
+  sections?: { title?: string | null; awarded: number; max: number; seconds?: number | null; questions: ResultQuestion[]; countBest?: number | null }[];
   reviews?: ReviewRequest[]; bookmarks?: string[];
   topics?: { topic: string; awarded: number; max: number; accuracy: number }[];
   history?: { at: string; kind: string; oldScore?: number | null; newScore?: number | null; reason?: string | null }[];

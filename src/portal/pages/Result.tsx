@@ -222,6 +222,7 @@ const Result: React.FC = () => {
                 <h2 className="text-lg font-bold text-secondary">{s.title ?? `Section ${si + 1}`}</h2>
                 <span className="text-sm text-gray-500">{s.seconds ? `${formatDuration(s.seconds)} spent · ` : ''}{s.awarded} / {s.max}</span>
               </div>
+              {s.countBest ? <p className="mb-2 rounded-lg bg-sky-50 px-3 py-1.5 text-sm text-sky-900">Only your best {s.countBest} answers in this part are counted in the total.</p> : null}
               <div className="space-y-3">
                 {s.questions.map((q, qi) => {
                   const o = OUTCOME[q.outcome];

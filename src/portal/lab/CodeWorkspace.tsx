@@ -103,7 +103,7 @@ const CodeWorkspace: React.FC<Props> = ({ q, response, saved, onChange, attemptI
             {output && <div><h2 className="text-sm font-semibold text-secondary">Output</h2><p className="whitespace-pre-wrap text-sm text-gray-700">{output}</p></div>}
           </div>
         );
-      })() : <h1 className="whitespace-pre-wrap text-lg font-medium text-secondary" id="question-text">{q.body.prompt}</h1>}
+      })() : <h1 className={`whitespace-pre-wrap font-medium text-secondary ${q.body.prompt.length > 500 ? 'text-[15px] leading-relaxed' : 'text-lg'}`} id="question-text">{q.body.prompt}</h1>}
       {spec.constraints && <div><h2 className="text-sm font-semibold text-secondary">Constraints</h2><p className="whitespace-pre-wrap text-sm text-gray-700">{spec.constraints}</p></div>}
       <p className="text-sm text-gray-600">Time limit {((spec.timeLimitMs ?? 2000) / 1000).toFixed(1)} s per test · memory {spec.memoryMb ?? 256} MB. Read from standard input, print to standard output.</p>
       {(spec.samples ?? []).map((s, i) => (

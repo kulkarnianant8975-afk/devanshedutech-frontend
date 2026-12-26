@@ -477,7 +477,10 @@ const Exam: React.FC = () => {
   const a = answers[q.id];
   const state = saveState(answers, inFlight, online);
   const tally = counts(questions.map(x => x.q.id), answers);
-  const mandatoryMissing = paper.sections.filter(s => s.mandatory && s.questions.some(x => !isAnswered(answers[x.id]?.response))).length;
+  // In a "solve any N" section, N answers are enough.
+  const mandatoryMissing = paper.sections.filter(s => s.mandatory && (s.countBest
+    ? s.questions.filter(x => isAnswered(answers[x.id]?.response)).length < s.countBest
+    : s.questions.some(x => !isAnswered(answers[x.id]?.response)))).length;
   const urgent = left < 5 * 60 * 1000;
   const submitting = phase === 'submitting';
   const lab = isLab(q.type);
@@ -498,7 +501,7 @@ const Exam: React.FC = () => {
         return (
           <div key={s.id} className="mb-4">
             <button type="button" onClick={() => go(start)} className="mb-1 min-h-7 rounded text-left text-xs font-semibold uppercase tracking-wide text-gray-500 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-              {s.title || `Section ${si + 1}`}{s.mandatory ? ' · compulsory' : ''}
+              {s.title || `Section ${si + 1}`}{s.countBest ? ` · solve any ${s.countBest}` : s.mandatory ? ' · compulsory' : ''}
               {s.timeLimitSeconds ? (lockedNow(s.id) ? ' · time up' : ` · ${Math.round(s.timeLimitSeconds / 60)} min of its own`) : ''}
             </button>
             <ol className="grid grid-cols-6 gap-1.5 lg:grid-cols-5">
@@ -580,6 +583,9 @@ const Exam: React.FC = () => {
           <Card className={lab ? 'p-4' : 'p-6'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-gray-500">{current.section.title || 'Section'} · Question {index + 1} of {questions.length}</p>
+              {current.section.countBest ? (
+                <p className="mt-1 rounded-lg bg-sky-50 px-3 py-1.5 text-sm text-sky-900">Solve any {current.section.countBest} of the {current.section.questions.length} questions in this part. If you solve more, your best {current.section.countBest} count.</p>
+              ) : null}
               <div className="flex items-center gap-2">
                 {timer && !locked && (
                   <span role="timer" aria-label={sectionLeft != null ? `Time left in this section ${formatClock(sectionLeft)}` : 'This section has its own time limit'}

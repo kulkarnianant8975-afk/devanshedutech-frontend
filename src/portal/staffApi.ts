@@ -14,7 +14,7 @@ export interface BankQuestion {
 export type QuestionInput = Omit<BankQuestion, 'id' | 'version' | 'updatedAt' | 'lab' | 'verified' | 'verifyNote'>;
 
 export interface ConfigItem { questionId: string; marks: number; negative: number; partial?: string | null; }
-export interface ConfigSection { id: string; title: string; timeLimitSeconds?: number | null; mandatory: boolean; items: ConfigItem[]; }
+export interface ConfigSection { id: string; title: string; timeLimitSeconds?: number | null; mandatory: boolean; items: ConfigItem[]; countBest?: number | null; }
 export interface TestConfig {
   syllabus?: string | null; allowedTools?: string | null; integrityRules?: string | null; passPercent: number;
   rankingPolicy: 'FIRST' | 'BEST'; shuffleQuestions: boolean; shuffleOptions: boolean; strikeThreshold: number;
@@ -231,7 +231,12 @@ export interface CodeTry { input: string; ok: boolean; output: string; problem?:
 export interface QuickQuestion { questionId?: string | null; create?: { type: QuestionType; title?: string | null; body: QuestionBody; key: AnswerKey } | null; marks: number }
 export interface QuickTestInput {
   courseId: string; seriesId?: string | null; batchId?: string | null; title: string; mode: 'PRACTICE' | 'EXAM'; minutes: number;
-  attempts?: number | null; closesAt?: string | null; publish: boolean; questions: QuickQuestion[];
+  attempts?: number | null; closesAt?: string | null; publish: boolean; questions?: QuickQuestion[] | null;
+  /** A longer paper in parts. With countBest a part is "solve any N". */
+  sections?: { title: string; countBest?: number | null; questions: QuickQuestion[] }[] | null;
+  syllabus?: string | null; shuffleQuestions?: boolean | null; shuffleOptions?: boolean | null; passPercent?: number | null;
+  /** When students can start. Empty: as soon as it is given. */
+  opensAt?: string | null;
 }
 export interface QuickTestMade { testId: string; title: string; status: string; questions: number; marks: number }
 export interface ProjectMade { testId: string; title: string; metric: string; guessScore: number; modelScore: number; marks: number; minutes: number }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Eye, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Eye, FileUp, Plus, Trash2 } from 'lucide-react';
 import { Board, toPortalError } from '../../../portal/api';
 import {
   AttemptRow, BankQuestion, ConfigSection, ContentPack, RunnerStatus, StaffCourse, StaffSeries, StaffTest, TestInput, emptyConfig, fromLocalInput, staffApi, toLocalInput,
@@ -9,6 +9,7 @@ import { useToast } from '../../../lib/toast';
 import AttemptReview from './AttemptReview';
 import TestInsights from './TestInsights';
 import SimpleTest from './SimpleTest';
+import ImportTest from './ImportTest';
 
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 const KINDS = ['DAILY_PRACTICE', 'TOPIC_QUIZ', 'SECTIONAL', 'MOCK', 'FINAL', 'CODING_CHALLENGE', 'SQL_LAB', 'DATA_SCIENCE_PROJECT'];
@@ -122,6 +123,12 @@ const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: Sta
           <div className="flex flex-wrap items-center gap-3">
             <input aria-label="Section name" disabled={locked} className={`${field} max-w-xs font-semibold`} value={s.title} onChange={e => setSection(si, { title: e.target.value })} />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={locked} checked={s.mandatory} onChange={e => setSection(si, { mandatory: e.target.checked })} className="accent-[#FF6A00]" /> Compulsory</label>
+            <label className="flex items-center gap-2 text-sm" title="For a 'solve any 3 of 5' section, put 3. Only the best 3 answers count and the section is worth 3 questions. Leave empty and every question counts.">
+              Count only the best
+              <input type="number" min={1} max={50} disabled={locked} placeholder="all" className={`${field} w-20`} value={s.countBest ?? ''}
+                onChange={e => setSection(si, { countBest: e.target.value === '' ? null : Math.max(1, Number(e.target.value)) })} />
+              answers
+            </label>
             <label className="flex items-center gap-2 text-sm" title="Leave empty and the section shares the test's time. With a limit, the section locks that long after the student first opens it.">
               Own time limit
               <input type="number" min={1} max={600} disabled={locked} placeholder="none" className={`${field} w-24`} value={s.timeLimitSeconds ? Math.round(s.timeLimitSeconds / 60) : ''}
@@ -339,6 +346,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
   const [running, setRunning] = useState<StaffTest | null>(null);
   /** The one-screen maker. `series` is null when the test goes into the course's own "Class tests" group. */
   const [simple, setSimple] = useState<{ series: StaffSeries | null } | null>(null);
+  const [importing, setImporting] = useState(false);
   const [newSeries, setNewSeries] = useState({ title: '', batchId: '' });
   const [seriesBoard, setSeriesBoard] = useState<{ id: string; board: Board } | null>(null);
   const [packs, setPacks] = useState<ContentPack[]>([]);
@@ -371,6 +379,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
     return <SimpleTest course={course} series={simple.series} runner={runner} onClose={() => { setSimple(null); load(); }}
       onFullForm={simple.series ? () => { const chosen = simple.series!; setSimple(null); setEditing({ series: chosen, test: null }); } : undefined} />;
   }
+  if (importing) return <ImportTest course={course} onClose={() => { setImporting(false); load(); }} />;
   if (editing) return <TestEditor course={course} series={editing.series} test={editing.test} onClose={() => { setEditing(null); load(); }} />;
   if (running) return <TestRunner course={course} test={running} canManage={canManage} canGrade={canGrade} onClose={() => { setRunning(null); load(); }} />;
   if (error) return <ErrorNote onRetry={load}>{error}</ErrorNote>;
@@ -392,7 +401,10 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
             <h3 className="text-lg font-bold text-secondary">Make a test for {course.name}</h3>
             <p className="text-sm text-gray-700">One page: name it, type the questions (choose-the-answer, written, a program or an SQL query), and give it to the students.</p>
           </div>
-          <Button onClick={() => setSimple({ series: null })}><Plus size={16} aria-hidden="true" /> New test</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button tone="ghost" onClick={() => setImporting(true)}><FileUp size={16} aria-hidden="true" /> Use a ready-made test file</Button>
+            <Button onClick={() => setSimple({ series: null })}><Plus size={16} aria-hidden="true" /> New test</Button>
+          </div>
         </section>
       )}
       {canManage && packs.some(p => p.state !== 'SHOWN') && (
