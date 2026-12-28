@@ -289,7 +289,7 @@ const Admin = () => {
           isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         } lg:translate-x-0 ${
           isSidebarOpen ? 'lg:w-72' : 'lg:w-20'
-        } bg-white border-r border-gray-100 transition-all duration-300 flex flex-col`}
+        } shrink-0 bg-white border-r border-gray-100 transition-all duration-300 flex flex-col`}
       >
         <div className="p-6 flex items-center justify-between">
           {(isSidebarOpen || window.innerWidth < 1024) && (
@@ -344,7 +344,7 @@ const Admin = () => {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-grow overflow-y-auto h-screen p-4 md:p-8">
+      <main className="flex-grow min-w-0 overflow-y-auto h-screen p-4 md:p-8">
         <header className="flex items-center justify-between mb-8 md:mb-10">
           <div className="flex items-center space-x-4">
             <button 

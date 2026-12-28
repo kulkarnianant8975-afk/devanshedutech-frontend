@@ -241,7 +241,7 @@ const Checking: React.FC<{ id: string; canGrade: boolean; onBack: () => void }> 
           ))}
         </dl>
       </Card>
-      {rows.length === 0 ? <Empty title="Nobody has this yet">It was given to a batch with no students. Add students in the Students tab.</Empty>
+      {rows.length === 0 ? <Empty title="Nobody has this yet">It was given to a batch with no students. Add students under Students.</Empty>
         : <Card className="divide-y divide-gray-100">{rows.map(r => <CheckRow key={r.userId} work={work} r={r} canGrade={canGrade} onDone={load} />)}</Card>}
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Eye, FileUp, ListChecks, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, Eye, FileUp, Plus, Trash2 } from 'lucide-react';
 import { Board, toPortalError } from '../../../portal/api';
 import {
   AttemptRow, BankQuestion, ConfigSection, ContentPack, RunnerStatus, StaffCourse, StaffSeries, StaffTest, TestInput, emptyConfig, fromLocalInput, staffApi, toLocalInput,
@@ -21,6 +21,52 @@ const statusChip = (t: StaffTest) => {
   if (t.closed) return <Chip tone="gray">Closed</Chip>;
   if (t.opensAt && new Date(t.opensAt).getTime() > Date.now()) return <Chip tone="blue">Scheduled</Chip>;
   return <Chip tone="orange">Open</Chip>;
+};
+
+const notYetOpen = (t: StaffTest) => !!t.opensAt && new Date(t.opensAt).getTime() > Date.now();
+
+/** What the test is waiting for. The list is arranged by this, so the top of the page is always the thing to do. */
+type Stage = 'LIVE' | 'TODO' | 'OPEN' | 'SOON' | 'DRAFT' | 'PRACTICE' | 'DONE';
+export const stageOf = (t: StaffTest): Stage => {
+  if (t.status === 'DRAFT') return 'DRAFT';
+  if (t.inProgress > 0) return 'LIVE';
+  if (t.awaitingReview > 0) return 'TODO';
+  if (t.policy === 'PRACTICE') return t.closed ? 'DONE' : 'PRACTICE';
+  if (t.resultsReleasedAt) return 'DONE';
+  if (t.closed) return 'TODO';
+  if (notYetOpen(t)) return 'SOON';
+  return 'OPEN';
+};
+const STAGES: { id: Stage; title: string; about: string; dot: string; button: (t: StaffTest) => string }[] = [
+  { id: 'LIVE', title: 'Students are writing now', about: 'Watch who is online and who got a warning.', dot: 'bg-emerald-500', button: () => 'Watch live' },
+  { id: 'TODO', title: 'Waiting for you', about: 'Mark what is left, then release the results.', dot: 'bg-primary', button: t => t.awaitingReview > 0 ? 'Mark answers' : 'Check and release results' },
+  { id: 'OPEN', title: 'Open for students', about: 'Students can start these now.', dot: 'bg-sky-500', button: () => 'See students' },
+  { id: 'SOON', title: 'Coming up', about: 'Given to students, not open yet.', dot: 'bg-violet-500', button: () => 'Open' },
+  { id: 'DRAFT', title: 'Not given to students yet', about: 'Only you can see these.', dot: 'bg-amber-400', button: () => 'Finish and give' },
+  { id: 'PRACTICE', title: 'Practice', about: 'Always open, no ranks, students see their marks at once.', dot: 'bg-gray-400', button: () => 'See marks' },
+  { id: 'DONE', title: 'Finished', about: 'Results are with the students.', dot: 'bg-gray-300', button: () => 'See results' },
+];
+/** How many tests of a long group show before “Show all”. */
+const FEW = 5;
+const RULES: Record<StaffTest['policy'], string> = { PRACTICE: 'Practice', STANDARD: 'Exam', STRICT: 'Strict exam (full screen, no copy-paste)' };
+/** One plain sentence on where a test stands. */
+export const standing = (t: StaffTest): string => {
+  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  const done = Math.max(0, t.attempts - t.inProgress);
+  if (t.status === 'DRAFT') return t.problems?.length ? `Not ready: ${t.problems[0]}` : 'Saved, but students cannot see it yet.';
+  const parts: string[] = [];
+  if (t.inProgress > 0) parts.push(`${n(t.inProgress, 'student is', 'students are')} writing now`);
+  if (done > 0) parts.push(`${n(done, 'paper', 'papers')} handed in`);
+  if (t.attempts === 0) parts.push('nobody has started yet');
+  if (t.awaitingReview > 0) parts.push(`${n(t.awaitingReview, 'paper has', 'papers have')} answers for you to mark`);
+  if (t.policy !== 'PRACTICE') {
+    if (t.resultsReleasedAt) parts.push('results released');
+    else if (t.closed) parts.push('results not released yet');
+    else if (notYetOpen(t)) parts.push(`opens ${formatWhen(t.opensAt)}`);
+    else if (t.closesAt) parts.push(`closes ${formatWhen(t.closesAt)}`);
+  }
+  const text = parts.join(' · ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
 // ---------------------------------------------------------------- the builder
@@ -69,7 +115,7 @@ const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: Sta
 
   return (
     <div className="space-y-4">
-      <button onClick={onClose} className="inline-flex items-center gap-1 text-sm font-semibold text-primary"><ArrowLeft size={16} /> Back to {series.title}</button>
+      <button onClick={onClose} className="inline-flex items-center gap-1 text-sm font-semibold text-primary"><ArrowLeft size={16} /> Back to all tests</button>
       {locked && <ErrorNote>Students have already started this test, so its questions, marks, time limit and policy are fixed. You can still change the dates.</ErrorNote>}
 
       <Card className="p-6 space-y-4">
@@ -170,7 +216,7 @@ const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: Sta
                     <span className="truncate">{q.title || q.body.prompt.slice(0, 70)}</span><span className="shrink-0 text-xs text-gray-500">{TYPE_LABEL[q.type]} · {q.topic || 'No topic'}</span>
                   </button>
                 ))}
-                {bank.filter(q => q.status === 'ACTIVE' && !used.has(q.id)).length === 0 && <p className="p-2 text-sm text-gray-500">No more active questions. Add some in the Question bank tab.</p>}
+                {bank.filter(q => q.status === 'ACTIVE' && !used.has(q.id)).length === 0 && <p className="p-2 text-sm text-gray-500">No more active questions. Add some under More → Question bank.</p>}
               </div>
             </div>
           ) : <Button tone="ghost" onClick={() => setPicking(si)}><Plus size={14} /> Add questions</Button>)}
@@ -268,32 +314,81 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
 
   if (open) return <AttemptReview attemptId={open} canGrade={canGrade} canManage={canManage} onBack={() => { setOpen(null); load(); }} />;
 
+  const practice = test.policy === 'PRACTICE';
+  const list = rows ?? [];
+  const writing = list.filter(r => r.status === 'IN_PROGRESS').length;
+  const finished = list.length - writing;
+  const toMark = list.reduce((n, r) => n + (r.toMark || 0), 0);
+  const people = (n: number) => `${n} student${n === 1 ? '' : 's'}`;
+  /** Where this test stands: 1 students write, 2 marking, 3 results. */
+  const step = !test.closed ? 1 : toMark > 0 ? 2 : 3;
+  const next: { title: string; text: string; button?: React.ReactNode } = !test.closed
+    ? writing > 0
+      ? { title: `${people(writing)} ${writing === 1 ? 'is' : 'are'} writing now`, text: `${finished ? `${people(finished)} already finished. ` : ''}This page refreshes by itself. Close the test when everybody has finished.` }
+      : list.length === 0
+        ? { title: 'Nobody has started yet', text: `Students find this test in their portal under Tests${notYetOpen(test) ? `. It opens ${formatWhen(test.opensAt)}` : ''}.` }
+        : { title: `${people(finished)} ${finished === 1 ? 'has' : 'have'} finished`, text: practice ? 'This is practice: each student saw their marks at once. It stays open for the others.' : `The test is still open${test.closesAt ? ` until ${formatWhen(test.closesAt)}` : ''}. Close it when everybody has finished.` }
+    : toMark > 0
+      ? { title: `${toMark} answer${toMark === 1 ? ' needs' : 's need'} your marks`, text: 'Press Mark on each student below, give the marks, and come back here.' }
+      : practice
+        ? { title: 'This practice test is closed', text: 'Each student saw their marks when they finished.' }
+        : test.resultsReleasedAt
+          ? { title: 'Results are with the students', text: `Released ${formatWhen(test.resultsReleasedAt)}. Students see their marks, answers and rank in their portal.` }
+          : { title: 'Ready: release the results', text: 'Everything is marked. Students cannot see their marks until you press the button.',
+              button: canManage ? <Button onClick={() => action('release', 'Release results and ranks to students now?')}>Release results</Button> : undefined };
+  if (!test.closed && test.status === 'PUBLISHED' && list.length > 0 && canManage && !practice) {
+    next.button = <Button tone="ghost" onClick={() => action('close', 'Close this test now? Anyone still sitting it is submitted with what they have saved.')}>Close the test now</Button>;
+  }
+  const quiet = 'text-sm font-semibold text-gray-600 underline decoration-gray-300 underline-offset-4 hover:text-secondary';
+
   return (
     <div className="space-y-4">
-      <button onClick={onClose} className="inline-flex items-center gap-1 text-sm font-semibold text-primary"><ArrowLeft size={16} /> Back to tests</button>
+      <button onClick={onClose} className="inline-flex items-center gap-1 text-sm font-semibold text-primary"><ArrowLeft size={16} /> Back to all tests</button>
       <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-bold text-secondary">{test.title} {statusChip(test)}</h3>
-            <p className="text-sm text-gray-500">{test.opensAt ? `Opens ${formatWhen(test.opensAt)} · ` : ''}{test.closesAt ? `closes ${formatWhen(test.closesAt)} · ` : ''}{formatDuration(test.durationSeconds)}</p>
-            <p className="mt-1 text-sm text-gray-600">{test.attempts} attempt{test.attempts === 1 ? '' : 's'} · {test.inProgress} in progress · {test.awaitingReview} waiting for marking</p>
-          </div>
-          {canManage && (
-            <div className="flex flex-wrap gap-2">
-              {canGrade && (rows ?? []).some(r => r.status !== 'IN_PROGRESS') && (
-                <Button tone="ghost" title="Use this after the checker has been corrected. Marks given by hand are kept." onClick={async () => {
-                  if (!window.confirm('Mark every program and SQL answer of this test again, for the students who have finished?\n\nUse this after the checker has been corrected. Marks you gave by hand are kept. It takes a minute or two.')) return;
-                  try { const r = await staffApi.remarkLabs(test.id); toast.success(r.answers ? `${r.answers} answers of ${r.students} students are being marked again. Refresh in a minute.` : 'There was nothing to mark again.'); load(); }
-                  catch (err) { toast.error(toPortalError(err).message); }
-                }}>Mark programs again</Button>
-              )}
-              {test.status === 'PUBLISHED' && !test.closed && <Button tone="ghost" onClick={() => action('close', 'Close this test now? Anyone still sitting it is submitted with what they have saved.')}>Close now</Button>}
-              {test.closed && !test.resultsReleasedAt && test.policy !== 'PRACTICE' && <Button onClick={() => action('release', 'Release results and ranks to students now?')}>Release results</Button>}
-              {test.resultsReleasedAt && <Button tone="ghost" onClick={() => action('unrelease', 'Hide the results from students again?')}>Withdraw results</Button>}
-              {test.status === 'PUBLISHED' && test.attempts === 0 && <Button tone="ghost" onClick={() => action('unpublish', 'Move this test back to draft?')}>Back to draft</Button>}
-            </div>
-          )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 className="text-xl font-bold text-secondary">{test.title}</h3>{statusChip(test)}
         </div>
+        <p className="mt-1 text-sm text-gray-500">{test.opensAt ? `Opens ${formatWhen(test.opensAt)} · ` : ''}{test.closesAt ? `closes ${formatWhen(test.closesAt)} · ` : ''}{formatDuration(test.durationSeconds)} to write</p>
+
+        {!practice && (
+          <ol className="mt-4 grid gap-2 sm:grid-cols-3" aria-label="Steps of this test">
+            {['Students write the test', 'You mark written answers', 'You release the results'].map((label, i) => {
+              const n = i + 1;
+              const done = n < step || (n === 3 && !!test.resultsReleasedAt);
+              const now = n === step && !done;
+              return (
+                <li key={label} aria-current={now ? 'step' : undefined}
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold ${done ? 'border-emerald-100 bg-emerald-50 text-emerald-800' : now ? 'border-orange-200 bg-orange-50 text-secondary' : 'border-gray-100 bg-gray-50 text-gray-400'}`}>
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs ${done ? 'bg-emerald-600 text-white' : now ? 'bg-primary text-white' : 'bg-gray-200 text-gray-500'}`}>{done ? <Check size={14} aria-label="done" /> : n}</span>
+                  {label}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-4" role="status">
+          <div className="min-w-0 flex-1">
+            <p className="font-bold text-secondary">{rows ? next.title : 'Loading…'}</p>
+            {rows && <p className="mt-0.5 text-sm text-gray-600">{next.text}</p>}
+          </div>
+          {rows && next.button}
+        </div>
+
+        {canManage && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+            {test.status === 'PUBLISHED' && !test.closed && practice && list.length > 0 && <button type="button" className={quiet} onClick={() => action('close', 'Close this test now? Anyone still sitting it is submitted with what they have saved.')}>Close the test</button>}
+            {canGrade && finished > 0 && (
+              <button type="button" className={quiet} title="Use this after the checker has been corrected. Marks given by hand are kept." onClick={async () => {
+                if (!window.confirm('Mark every program and SQL answer of this test again, for the students who have finished?\n\nUse this after the checker has been corrected. Marks you gave by hand are kept. It takes a minute or two.')) return;
+                try { const r = await staffApi.remarkLabs(test.id); toast.success(r.answers ? `${r.answers} answers of ${r.students} students are being marked again. Refresh in a minute.` : 'There was nothing to mark again.'); load(); }
+                catch (err) { toast.error(toPortalError(err).message); }
+              }}>Mark programs again</button>
+            )}
+            {test.resultsReleasedAt && <button type="button" className={quiet} onClick={() => action('unrelease', 'Hide the results from students again?')}>Take the results back</button>}
+            {test.status === 'PUBLISHED' && test.attempts === 0 && <button type="button" className={quiet} onClick={() => action('unpublish', 'Take this test away from students? It becomes a draft that only you can see.')}>Take it back from students</button>}
+          </div>
+        )}
       </Card>
       {error && <ErrorNote onRetry={load}>{error}</ErrorNote>}
 
@@ -304,7 +399,7 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-gray-500">
                 <th className="py-1 font-medium">Student</th><th className="py-1 font-medium">Status</th><th className="py-1 font-medium">Answered</th>
-                <th className="py-1 font-medium">Last save</th><th className="py-1 font-medium">Warnings</th>{rows.some(r => r.camera) && <th className="py-1 font-medium">Camera</th>}<th className="py-1 text-right font-medium">Score</th><th /></tr></thead>
+                {live && <th className="py-1 font-medium">Last save</th>}<th className="py-1 font-medium">Warnings</th>{rows.some(r => r.camera) && <th className="py-1 font-medium">Camera</th>}<th className="py-1 text-right font-medium">Score</th><th /></tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.attemptId} className="border-t border-gray-100">
@@ -316,7 +411,7 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
                         : <Chip tone={r.status === 'GRADED' ? 'gray' : 'amber'}>{r.status === 'GRADED' ? 'Submitted' : r.toMark ? `${r.toMark} to mark` : 'Submitted'}</Chip>}
                       {r.finalizedBy === 'EXPIRY' && <span className="ml-2 text-xs text-gray-500">time ran out</span>}</td>
                     <td>{r.answered} / {r.questions}</td>
-                    <td className="text-gray-500">{r.lastSaveAt ? formatWhen(r.lastSaveAt) : '–'}</td>
+                    {live && <td className="text-gray-500">{r.lastSaveAt ? formatWhen(r.lastSaveAt) : '–'}</td>}
                     <td>{r.strikes}{r.flagged && <Chip tone="red" className="ml-2">Review</Chip>}</td>
                     {rows.some(x => x.camera) && (
                       <td>{r.camera === 'NONE' ? <Chip tone="amber">No camera</Chip>
@@ -324,7 +419,7 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
                         : <span className="text-xs text-gray-500">Not started yet</span>}</td>
                     )}
                     <td className="text-right font-semibold">{r.status === 'IN_PROGRESS' || r.score == null ? '–' : `${r.score} / ${r.maxScore}`}</td>
-                    <td className="text-right"><Button tone="ghost" onClick={() => setOpen(r.attemptId)}>Open</Button></td>
+                    <td className="text-right"><Button tone={r.toMark ? 'primary' : 'ghost'} onClick={() => setOpen(r.attemptId)}>{r.toMark ? 'Mark' : 'Open'}</Button></td>
                   </tr>
                 ))}
               </tbody>
@@ -366,6 +461,8 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
   const [seriesBoard, setSeriesBoard] = useState<{ id: string; board: Board } | null>(null);
   const [packs, setPacks] = useState<ContentPack[]>([]);
   const [packBusy, setPackBusy] = useState('');
+  /** Groups the teacher opened in full; a long group shows its first few tests. */
+  const [wide, setWide] = useState<Stage[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -389,6 +486,9 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
     catch (err) { toast.error(toPortalError(err).message); } finally { setPackBusy(''); }
   };
   useEffect(() => { load(); }, [load]);
+  // Opening a test from far down the list must not land in the middle of its page.
+  const view = simple ? 'new' : keyOf ? 'key' : importing ? 'file' : editing ? 'edit' : running ? 'run' : 'list';
+  useEffect(() => { document.querySelector('main')?.scrollTo({ top: 0 }); }, [view]);
 
   if (simple) {
     return <SimpleTest course={course} series={simple.series} runner={runner} onClose={() => { setSimple(null); load(); }}
@@ -409,91 +509,117 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
     } catch (err) { toast.error(toPortalError(err).message); }
   };
 
+  const batchName = (id?: string | null) => id ? (course.batches.find(b => b.id === id)?.name ?? 'one batch') : 'every batch';
+  const all = series.flatMap(s => s.tests.map(t => ({ t, s })));
+  const groups = STAGES.map(g => ({ ...g, items: all.filter(x => stageOf(x.t) === g.id) })).filter(g => g.items.length > 0);
+  const openTest = (t: StaffTest) => setRunning(t);
+  const editTest = async (s: StaffSeries, t: StaffTest) => {
+    try { setEditing({ series: s, test: await staffApi.test(t.id) }); } catch (err) { toast.error(toPortalError(err).message); }
+  };
+  const quiet = 'text-sm font-semibold text-gray-600 underline decoration-gray-300 underline-offset-4 hover:text-secondary';
+
   return (
     <div className="space-y-6">
-      {canManage && (
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-orange-200 bg-orange-50 p-5">
-          <div className="min-w-0 flex-1">
-            <h3 className="text-lg font-bold text-secondary">Make a test for {course.name}</h3>
-            <p className="text-sm text-gray-700">One page: name it, type the questions (choose-the-answer, written, a program or an SQL query), and give it to the students.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button tone="ghost" onClick={() => setImporting(true)}><FileUp size={16} aria-hidden="true" /> Use a ready-made test file</Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-xl font-bold text-secondary">Tests of {course.name}</h3>
+          <p className="text-sm text-gray-600">{all.length === 0 ? 'No test yet.' : `${all.length} test${all.length === 1 ? '' : 's'}, arranged by what is to be done next.`}</p>
+        </div>
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button tone="ghost" onClick={() => setImporting(true)}><FileUp size={16} aria-hidden="true" /> Use a test file</Button>
             <Button onClick={() => setSimple({ series: null })}><Plus size={16} aria-hidden="true" /> New test</Button>
           </div>
-        </section>
+        )}
+      </div>
+
+      {all.length === 0 && (
+        <Empty title="No tests yet">{canManage ? 'Press “New test”: type the questions on one page and give it to a batch.' : 'Tests of this course appear here.'}</Empty>
       )}
-      {canManage && packs.some(p => p.state !== 'SHOWN') && (
-        <section aria-labelledby="packs-title" className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
-          <h3 id="packs-title" className="font-semibold text-secondary">Ready-made practice for {course.name}</h3>
-          <p className="text-sm text-gray-700">Added with one press, never counted for ranks, and you can hide it again. Lab questions are checked as they are added, so it can take a minute.</p>
-          <ul className="mt-3 space-y-3">
-            {packs.filter(p => p.state !== 'SHOWN').map(p => (
-              <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3">
-                <div className="min-w-0 flex-1"><p className="font-semibold text-secondary">{p.title}</p><p className="text-sm text-gray-600">{p.about}</p></div>
-                <Button busy={packBusy === p.id} disabled={!!packBusy} onClick={() => addPack(p)}>{p.state === 'HIDDEN' ? 'Show again' : 'Add to this course'}</Button>
-              </li>
+
+      {groups.map(g => (
+        <section key={g.id} aria-labelledby={`tg-${g.id}`}>
+          <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
+            <h4 id={`tg-${g.id}`} className="flex items-center gap-2 font-bold text-secondary"><span className={`h-2.5 w-2.5 rounded-full ${g.dot}`} aria-hidden="true" />{g.title} <span className="font-normal text-gray-400">{g.items.length}</span></h4>
+            <p className="text-sm text-gray-500">{g.about}</p>
+          </div>
+          <Card className="divide-y divide-gray-100">
+            {(g.items.length > FEW + 1 && !wide.includes(g.id) ? g.items.slice(0, FEW) : g.items).map(({ t, s }) => (
+              <div key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 p-4">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-secondary">{t.title}</p>
+                  <p className="mt-0.5 text-sm text-gray-600">{standing(t)}</p>
+                  <p className="mt-0.5 text-xs text-gray-500">For {batchName(s.batchId)} · {RULES[t.policy]}{t.config?.camera ? ' with camera' : ''} · {formatDuration(t.durationSeconds)}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <button type="button" className={quiet} onClick={() => setKeyOf(t)} title="Every question of this test with its correct answer">Questions &amp; answers</button>
+                  {canManage && t.status !== 'DRAFT' && <button type="button" className={quiet} onClick={() => editTest(s, t)} title="Change the dates or the settings">Edit</button>}
+                  {t.status === 'DRAFT'
+                    ? canManage && <Button onClick={() => editTest(s, t)}>Finish and give</Button>
+                    : <Button tone={g.id === 'LIVE' || g.id === 'TODO' ? 'primary' : 'dark'} onClick={() => openTest(t)}>{g.button(t)}</Button>}
+                </div>
+              </div>
             ))}
-          </ul>
+            {g.items.length > FEW + 1 && (
+              <button type="button" onClick={() => setWide(w => w.includes(g.id) ? w.filter(x => x !== g.id) : [...w, g.id])}
+                className="w-full p-3 text-center text-sm font-semibold text-primary hover:bg-orange-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                {wide.includes(g.id) ? 'Show fewer' : `Show all ${g.items.length}`}
+              </button>
+            )}
+          </Card>
         </section>
-      )}
-      {canManage && packs.filter(p => p.state === 'SHOWN').map(p => (
-        <p key={p.id} className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
-          This course has &ldquo;{p.title}&rdquo;. Students enrolled in it can see it.
-          <button type="button" onClick={() => hidePack(p)} disabled={!!packBusy} className="font-semibold text-primary underline">Hide it from students</button>
-        </p>
       ))}
+
       {canManage && (
-        <details className="rounded-2xl border border-gray-100 bg-white">
-        <summary className="cursor-pointer select-none p-4 text-sm font-semibold text-secondary">Make a new group of tests <span className="font-normal text-gray-500">· optional: “New test” above already puts tests in a group called Class tests</span></summary>
-        <Card className="flex flex-wrap items-end gap-3 border-0 p-4 shadow-none">
-          <label className="flex-1 min-w-52 text-sm"><span className="mb-1 block text-gray-500">Name of the group</span>
-            <input className={field} placeholder="Weekly tests" value={newSeries.title} onChange={e => setNewSeries({ ...newSeries, title: e.target.value })} /></label>
-          <label className="text-sm"><span className="mb-1 block text-gray-500">For</span>
-            <select className={field} value={newSeries.batchId} onChange={e => setNewSeries({ ...newSeries, batchId: e.target.value })}>
-              <option value="">Every batch</option>{course.batches.map(b => <option key={b.id} value={b.id}>{b.name} only</option>)}
-            </select></label>
-          <Button disabled={!newSeries.title.trim()} onClick={addSeries}><Plus size={16} /> Add group</Button>
-        </Card>
+        <details className="rounded-2xl border border-gray-200 bg-white">
+          <summary className="cursor-pointer select-none p-4 text-sm font-semibold text-secondary">More options <span className="font-normal text-gray-500">· ready-made practice, ranks over several tests, groups</span></summary>
+          <div className="space-y-6 border-t border-gray-100 p-4">
+            {packs.length > 0 && (
+              <section aria-labelledby="packs-title">
+                <h4 id="packs-title" className="font-semibold text-secondary">Ready-made practice</h4>
+                <p className="text-sm text-gray-600">Added with one press, never counted for ranks. Programs are checked as they are added, so it can take a minute.</p>
+                <ul className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-100">
+                  {packs.map(p => (
+                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                      <div className="min-w-0 flex-1"><p className="font-semibold text-secondary">{p.title}{p.state === 'SHOWN' && <Chip tone="green" className="ml-2">Students can see it</Chip>}</p><p className="text-sm text-gray-600">{p.about}</p></div>
+                      {p.state === 'SHOWN'
+                        ? <Button tone="ghost" busy={packBusy === p.id} disabled={!!packBusy} onClick={() => hidePack(p)}>Hide from students</Button>
+                        : <Button tone="ghost" busy={packBusy === p.id} disabled={!!packBusy} onClick={() => addPack(p)}>{p.state === 'HIDDEN' ? 'Show again' : 'Add to this course'}</Button>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <section aria-labelledby="groups-title">
+              <h4 id="groups-title" className="font-semibold text-secondary">Groups of tests</h4>
+              <p className="text-sm text-gray-600">Tests in one group share a rank list. “New test” puts a test in the group called Class tests for you, so most teachers never need this.</p>
+              <ul className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-100">
+                {series.map(s => (
+                  <li key={s.id} className="p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <p className="min-w-0 flex-1 text-sm"><span className="font-semibold text-secondary">{s.title}</span> <span className="text-gray-500">· for {batchName(s.batchId)} · {s.tests.length} test{s.tests.length === 1 ? '' : 's'}</span></p>
+                      <div className="flex flex-wrap gap-x-4 gap-y-2">
+                        <button type="button" className={quiet} onClick={async () => { try { setSeriesBoard({ id: s.id, board: await staffApi.seriesBoard(s.id) }); } catch (err) { toast.error(toPortalError(err).message); } }}>Ranks over all its tests</button>
+                        <button type="button" className={quiet} onClick={() => setSimple({ series: s })}>New test in this group</button>
+                      </div>
+                    </div>
+                    {seriesBoard?.id === s.id && <div className="mt-3 rounded-xl bg-gray-50 p-4"><div className="mb-2 flex justify-between"><p className="font-bold">Ranks over all tests of {s.title}</p><button className="text-sm text-gray-500" onClick={() => setSeriesBoard(null)}>Hide</button></div><BoardTable board={seriesBoard.board} /></div>}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <label className="min-w-52 flex-1 text-sm"><span className="mb-1 block text-gray-500">Name of a new group</span>
+                  <input className={field} placeholder="Weekly tests" value={newSeries.title} onChange={e => setNewSeries({ ...newSeries, title: e.target.value })} /></label>
+                <label className="text-sm"><span className="mb-1 block text-gray-500">For</span>
+                  <select className={field} value={newSeries.batchId} onChange={e => setNewSeries({ ...newSeries, batchId: e.target.value })}>
+                    <option value="">Every batch</option>{course.batches.map(b => <option key={b.id} value={b.id}>{b.name} only</option>)}
+                  </select></label>
+                <Button tone="ghost" disabled={!newSeries.title.trim()} onClick={addSeries}><Plus size={16} /> Add group</Button>
+              </div>
+            </section>
+          </div>
         </details>
       )}
-
-      {series.length === 0 && <Empty title="No tests yet">Press &ldquo;New test&rdquo; above to make the first one.</Empty>}
-
-      {series.map(s => (
-        <section key={s.id} aria-labelledby={`ts-${s.id}`}>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-            <h3 id={`ts-${s.id}`} className="font-bold text-secondary">{s.title} <span className="text-sm font-normal text-gray-500">{s.batchId ? `· ${course.batches.find(b => b.id === s.batchId)?.name ?? 'one batch'} only` : '· every batch'}</span></h3>
-            <div className="flex gap-2">
-              <Button tone="ghost" onClick={async () => { try { setSeriesBoard({ id: s.id, board: await staffApi.seriesBoard(s.id) }); } catch (err) { toast.error(toPortalError(err).message); } }}>Series ranks</Button>
-              {canManage && <Button tone="ghost" onClick={() => setSimple({ series: s })}><Plus size={16} /> New test here</Button>}
-            </div>
-          </div>
-          {seriesBoard?.id === s.id && <Card className="mb-3 p-5"><div className="mb-2 flex justify-between"><h4 className="font-bold">Series ranks</h4><button className="text-sm text-gray-500" onClick={() => setSeriesBoard(null)}>Hide</button></div><BoardTable board={seriesBoard.board} /></Card>}
-          {s.tests.length === 0 ? <Empty title="No tests in this series yet" /> : (
-            <Card className="divide-y divide-gray-100">
-              {s.tests.map(t => (
-                <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-secondary">{t.title}</p>
-                    <p className="text-xs text-gray-500">
-                      {KIND_LABEL[t.kind]} · {t.policy.toLowerCase()} · {formatDuration(t.durationSeconds)}
-                      {t.closesAt ? ` · closes ${formatWhen(t.closesAt)}` : ''} · {t.attempts} attempt{t.attempts === 1 ? '' : 's'}
-                      {t.inProgress ? ` · ${t.inProgress} sitting now` : ''}{t.awaitingReview ? ` · ${t.awaitingReview} to mark` : ''}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {statusChip(t)}
-                    <Button tone="ghost" onClick={() => setKeyOf(t)} title="See every question of this test with its correct answer"><ListChecks size={15} aria-hidden="true" /> Questions &amp; answers</Button>
-                    {canManage && <Button tone="ghost" onClick={async () => { try { setEditing({ series: s, test: await staffApi.test(t.id) }); } catch (err) { toast.error(toPortalError(err).message); } }}>Edit</Button>}
-                    {t.status !== 'DRAFT' && <Button tone="dark" onClick={() => setRunning(t)}>{t.closed ? 'Results' : 'Monitor'}</Button>}
-                  </div>
-                </div>
-              ))}
-            </Card>
-          )}
-        </section>
-      ))}
     </div>
   );
 };

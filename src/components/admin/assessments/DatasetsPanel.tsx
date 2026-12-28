@@ -226,8 +226,8 @@ const DatasetsPanel: React.FC<{ course: StaffCourse; canManage: boolean }> = ({ 
                   <p className="font-semibold text-secondary">{d.name} <span className="text-sm font-normal text-gray-500">version {d.version}</span></p>
                   <p className="text-xs text-gray-500">{d.stats.rows + d.testRows} rows · {d.stats.columns} columns{d.target ? ` · students predict “${d.target}”` : ' · no answer column'}</p>
                   {used.length > 0 && <p className="mt-1 text-xs text-emerald-800">With students as: {used.map(p => p.title).join(', ')}</p>}
-                  {drafts.length > 0 && <p className="mt-1 text-xs text-amber-800">In a test that is not published yet: {drafts.map(p => p.title).join(', ')} (finish it in the Tests tab)</p>}
-                  {d.task === 'clustering' && <p className="mt-1 text-xs text-gray-600">This one has no answer column, so you mark it by hand: add it as a question in the Question bank tab.</p>}
+                  {drafts.length > 0 && <p className="mt-1 text-xs text-amber-800">In a test that is not published yet: {drafts.map(p => p.title).join(', ')} (finish it under Tests → Not given to students yet)</p>}
+                  {d.task === 'clustering' && <p className="mt-1 text-xs text-gray-600">This one has no answer column, so you mark it by hand: add it as a question under More → Question bank.</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {used.length > 0 ? <Chip tone="green">With students</Chip> : <Chip tone="amber">Not with students yet</Chip>}

@@ -157,7 +157,7 @@ const WrittenCard: React.FC<{ d: WrittenDraft; set: (p: Partial<WrittenDraft>) =
       <textarea id={`q-${d.uid}`} rows={2} className={field} value={d.prompt} onChange={e => set({ prompt: e.target.value })} />
     </div>
     <div>
-      <Label htmlFor={`a-${d.uid}`} help="Leave empty and you mark it yourself in the Marking tab. For a one-word answer, type the answers to accept, one per line, and the portal marks it.">Answers the portal may accept (optional)</Label>
+      <Label htmlFor={`a-${d.uid}`} help="Leave empty and you mark it yourself (More → Answers to mark). For a one-word answer, type the answers to accept, one per line, and the portal marks it.">Answers the portal may accept (optional)</Label>
       <textarea id={`a-${d.uid}`} rows={2} className={field} value={d.accepted} onChange={e => set({ accepted: e.target.value })} placeholder={'CPU\ncentral processing unit'} />
     </div>
   </div>
