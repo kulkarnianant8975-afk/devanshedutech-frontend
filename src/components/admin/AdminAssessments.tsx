@@ -106,7 +106,7 @@ const AdminAssessments: React.FC = () => {
               </button>
             ))}
           </div>
-          {course && tab === 'tests' && <TestsPanel key={course.id} course={course} canManage={overview.canManage} canGrade={overview.canGrade} runner={overview.runner} />}
+          {course && tab === 'tests' && <TestsPanel key={course.id} course={course} courses={overview.courses} canManage={overview.canManage} canGrade={overview.canGrade} runner={overview.runner} />}
           {course && tab === 'work' && <WorkPanel key={course.id} course={course} canManage={overview.canManage} canGrade={overview.canGrade} />}
           {course && tab === 'students' && <StudentsPanel key={course.id} course={course} canManage={overview.canManageStudents} courses={overview.courses} canAssignStaff={!!overview.canAssignStaff} onBatchesChanged={load} />}
           {tab === 'more' && (

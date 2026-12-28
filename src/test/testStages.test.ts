@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stageOf, standing } from '../components/admin/assessments/TestsPanel';
 import type { StaffTest } from '../portal/staffApi';
+import { holders } from '../components/admin/assessments/GiveToMore';
 
 const test = (over: Partial<StaffTest>): StaffTest => ({
   id: 't', seriesId: 's', courseId: 'c', title: 'T', kind: 'TOPIC_QUIZ', policy: 'STANDARD', status: 'PUBLISHED', closed: false,
@@ -35,5 +36,23 @@ describe('where a test stands on the Tests screen', () => {
     expect(standing(test({ inProgress: 1, attempts: 3 }))).toMatch(/^1 student is writing now · 2 papers handed in/);
     expect(standing(test({ closed: true, attempts: 1, resultsReleasedAt: past }))).toBe('1 paper handed in · results released');
     expect(standing(test({ policy: 'PRACTICE' }))).toBe('Nobody has started yet');
+  });
+});
+
+describe('who already has a test, when it is given to more students', () => {
+  const series = [
+    { batchId: 'b50', tests: [{ title: 'SQL practice' }, { title: 'Unit exam' }] },
+    { batchId: 'b57', tests: [{ title: 'Unit exam' }] },
+    { batchId: null, tests: [{ title: 'Weekly quiz' }] },
+  ];
+  it('finds the batches that hold a test of the same name, whatever the capitals', () => {
+    expect(holders(series, 'sql PRACTICE ')).toEqual(['b50']);
+    expect(holders(series, 'Unit exam')).toEqual(['b50', 'b57']);
+  });
+  it('a test for the whole course is held by everyone', () => {
+    expect(holders(series, 'Weekly quiz')).toEqual([null]);
+  });
+  it('a test nobody has is free to give to all', () => {
+    expect(holders(series, 'Python test')).toEqual([]);
   });
 });

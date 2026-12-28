@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Check, Eye, FileUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, Eye, FileUp, Plus, Trash2, Users } from 'lucide-react';
 import { Board, toPortalError } from '../../../portal/api';
 import {
   AttemptRow, BankQuestion, ConfigSection, ContentPack, RunnerStatus, StaffCourse, StaffSeries, StaffTest, TestInput, emptyConfig, fromLocalInput, staffApi, toLocalInput,
@@ -11,6 +11,7 @@ import TestInsights from './TestInsights';
 import SimpleTest from './SimpleTest';
 import ImportTest from './ImportTest';
 import AnswerKey from './AnswerKey';
+import GiveToMore from './GiveToMore';
 
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 const KINDS = ['DAILY_PRACTICE', 'TOPIC_QUIZ', 'SECTIONAL', 'MOCK', 'FINAL', 'CODING_CHALLENGE', 'SQL_LAB', 'DATA_SCIENCE_PROJECT'];
@@ -71,7 +72,7 @@ export const standing = (t: StaffTest): string => {
 
 // ---------------------------------------------------------------- the builder
 
-const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: StaffTest | null; onClose: () => void }> = ({ course, series, test, onClose }) => {
+const TestEditor: React.FC<{ course: StaffCourse; courses: StaffCourse[]; series: StaffSeries; test: StaffTest | null; onClose: () => void }> = ({ course, courses, series, test, onClose }) => {
   const toast = useToast();
   const [form, setForm] = useState<TestInput>(() => test
     ? { seriesId: test.seriesId, title: test.title, kind: test.kind, policy: test.policy, opensAt: test.opensAt, closesAt: test.closesAt, durationSeconds: test.durationSeconds,
@@ -84,6 +85,7 @@ const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: Sta
   const [picking, setPicking] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof staffApi.preview>> | null>(null);
+  const [giving, setGiving] = useState(false);
 
   useEffect(() => { staffApi.questions(course.id).then(setBank).catch(() => setBank([])); }, [course.id]);
 
@@ -113,13 +115,21 @@ const TestEditor: React.FC<{ course: StaffCourse; series: StaffSeries; test: Sta
     catch (err) { toast.error(toPortalError(err).message); }
   };
 
+  // Shown in place of the form, which stays as it is underneath: nothing typed here is lost.
+  if (giving && saved) return <GiveToMore test={saved} course={course} courses={courses} onClose={() => setGiving(false)} />;
+
   return (
     <div className="space-y-4">
       <button onClick={onClose} className="inline-flex items-center gap-1 text-sm font-semibold text-primary"><ArrowLeft size={16} /> Back to all tests</button>
       {locked && <ErrorNote>Students have already started this test, so its questions, marks, time limit and policy are fixed. You can still change the dates.</ErrorNote>}
 
       <Card className="p-6 space-y-4">
-        <h3 className="text-lg font-bold text-secondary">{saved ? 'Edit test' : 'New test'}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-lg font-bold text-secondary">{saved ? 'Edit test' : 'New test'}</h3>
+          {saved && saved.status !== 'DRAFT' && (
+            <Button tone="ghost" onClick={() => setGiving(true)} title="Give this same test to another batch, or to the students of another course"><Users size={16} aria-hidden="true" /> Give to more students</Button>
+          )}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-sm sm:col-span-2"><span className="mb-1 block text-gray-500">Name</span><input className={field} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></label>
           <label className="text-sm"><span className="mb-1 block text-gray-500">Kind</span>
@@ -282,7 +292,7 @@ const BoardTable: React.FC<{ board: Board | null }> = ({ board }) => {
   );
 };
 
-const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: boolean; canGrade: boolean; onClose: () => void }> = ({ course, test: initial, canManage, canGrade, onClose }) => {
+const TestRunner: React.FC<{ course: StaffCourse; courses: StaffCourse[]; test: StaffTest; canManage: boolean; canGrade: boolean; onClose: () => void }> = ({ course, courses, test: initial, canManage, canGrade, onClose }) => {
   const toast = useToast();
   const [test, setTest] = useState(initial);
   const [rows, setRows] = useState<AttemptRow[] | null>(null);
@@ -291,6 +301,7 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [round, setRound] = useState(0);
+  const [giving, setGiving] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -313,6 +324,7 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
   };
 
   if (open) return <AttemptReview attemptId={open} canGrade={canGrade} canManage={canManage} onBack={() => { setOpen(null); load(); }} />;
+  if (giving) return <GiveToMore test={test} course={course} courses={courses} onClose={() => setGiving(false)} />;
 
   const practice = test.policy === 'PRACTICE';
   const list = rows ?? [];
@@ -377,6 +389,7 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
 
         {canManage && (
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+            {test.status !== 'DRAFT' && <button type="button" className={quiet} title="Give this same test to another batch, or to the students of another course" onClick={() => setGiving(true)}>Give to more students</button>}
             {test.status === 'PUBLISHED' && !test.closed && practice && list.length > 0 && <button type="button" className={quiet} onClick={() => action('close', 'Close this test now? Anyone still sitting it is submitted with what they have saved.')}>Close the test</button>}
             {canGrade && finished > 0 && (
               <button type="button" className={quiet} title="Use this after the checker has been corrected. Marks given by hand are kept." onClick={async () => {
@@ -447,7 +460,7 @@ const TestRunner: React.FC<{ course: StaffCourse; test: StaffTest; canManage: bo
 
 // ---------------------------------------------------------------- the list
 
-const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: boolean; runner?: RunnerStatus }> = ({ course, canManage, canGrade, runner }) => {
+const TestsPanel: React.FC<{ course: StaffCourse; courses?: StaffCourse[]; canManage: boolean; canGrade: boolean; runner?: RunnerStatus }> = ({ course, courses = [course], canManage, canGrade, runner }) => {
   const toast = useToast();
   const [series, setSeries] = useState<StaffSeries[] | null>(null);
   const [error, setError] = useState('');
@@ -457,6 +470,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
   const [simple, setSimple] = useState<{ series: StaffSeries | null } | null>(null);
   const [importing, setImporting] = useState(false);
   const [keyOf, setKeyOf] = useState<StaffTest | null>(null);
+  const [giving, setGiving] = useState<StaffTest | null>(null);
   const [newSeries, setNewSeries] = useState({ title: '', batchId: '' });
   const [seriesBoard, setSeriesBoard] = useState<{ id: string; board: Board } | null>(null);
   const [packs, setPacks] = useState<ContentPack[]>([]);
@@ -487,7 +501,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
   };
   useEffect(() => { load(); }, [load]);
   // Opening a test from far down the list must not land in the middle of its page.
-  const view = simple ? 'new' : keyOf ? 'key' : importing ? 'file' : editing ? 'edit' : running ? 'run' : 'list';
+  const view = simple ? 'new' : keyOf ? 'key' : giving ? 'give' : importing ? 'file' : editing ? 'edit' : running ? 'run' : 'list';
   useEffect(() => { document.querySelector('main')?.scrollTo({ top: 0 }); }, [view]);
 
   if (simple) {
@@ -495,9 +509,10 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
       onFullForm={simple.series ? () => { const chosen = simple.series!; setSimple(null); setEditing({ series: chosen, test: null }); } : undefined} />;
   }
   if (keyOf) return <AnswerKey test={keyOf} onClose={() => setKeyOf(null)} />;
+  if (giving) return <GiveToMore test={giving} course={course} courses={courses} onClose={() => { setGiving(null); load(); }} />;
   if (importing) return <ImportTest course={course} onClose={() => { setImporting(false); load(); }} />;
-  if (editing) return <TestEditor course={course} series={editing.series} test={editing.test} onClose={() => { setEditing(null); load(); }} />;
-  if (running) return <TestRunner course={course} test={running} canManage={canManage} canGrade={canGrade} onClose={() => { setRunning(null); load(); }} />;
+  if (editing) return <TestEditor course={course} courses={courses} series={editing.series} test={editing.test} onClose={() => { setEditing(null); load(); }} />;
+  if (running) return <TestRunner course={course} courses={courses} test={running} canManage={canManage} canGrade={canGrade} onClose={() => { setRunning(null); load(); }} />;
   if (error) return <ErrorNote onRetry={load}>{error}</ErrorNote>;
   if (!series) return <Spinner />;
 
@@ -554,6 +569,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; canManage: boolean; canGrade: 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <button type="button" className={quiet} onClick={() => setKeyOf(t)} title="Every question of this test with its correct answer">Questions &amp; answers</button>
                   {canManage && t.status !== 'DRAFT' && <button type="button" className={quiet} onClick={() => editTest(s, t)} title="Change the dates or the settings">Edit</button>}
+                  {canManage && t.status !== 'DRAFT' && <button type="button" className={quiet} onClick={() => setGiving(t)} title="Give this same test to another batch, or to the students of another course">Give to more students</button>}
                   {t.status === 'DRAFT'
                     ? canManage && <Button onClick={() => editTest(s, t)}>Finish and give</Button>
                     : <Button tone={g.id === 'LIVE' || g.id === 'TODO' ? 'primary' : 'dark'} onClick={() => openTest(t)}>{g.button(t)}</Button>}

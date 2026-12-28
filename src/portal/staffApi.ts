@@ -114,6 +114,9 @@ export const staffApi = {
     http.post<CodeTry[]>('/portal/admin/quick/try-code', { courseId, language, source, inputs }, { timeout: 120000 }).then(r => r.data),
   /** Saves the questions and the test together. Programs and queries are checked first, so it can take a minute. */
   quickTest: (body: QuickTestInput) => http.post<QuickTestMade>('/portal/admin/quick/test', body, { timeout: 300000 }).then(r => r.data),
+  /** Gives a test that exists to other batches of its course, or to another course. Each batch gets its own copy. */
+  giveTest: (id: string, body: { courseId: string; batchIds: string[]; opensAt?: string | null; closesAt?: string | null; publish: boolean }) =>
+    http.post<TestGiven>(`/portal/admin/quick/tests/${id}/give`, body, { timeout: 120000 }).then(r => r.data),
   /** Writes the question and the test for a dataset and publishes them. Runs a model once to set the marking, so it can take half a minute. */
   datasetProject: (id: string, body: { title?: string; marks?: number; minutes?: number; batchId?: string | null }) =>
     http.post<ProjectMade>(`/portal/admin/datasets/${id}/project`, body, { timeout: 240000 }).then(r => r.data),
@@ -264,6 +267,11 @@ export interface QuickTestInput {
   camera?: boolean | null;
 }
 export interface QuickTestMade { testId: string; title: string; status: string; questions: number; marks: number; tests?: number }
+/** What came of giving a test to more students: one copy for each batch, or one for the whole course (batch empty). */
+export interface TestGiven {
+  title: string; courseId: string; course: string; status: string; questionsCopied: number;
+  given: { testId: string; batchId?: string | null; batch?: string | null; status: string }[];
+}
 /** A test's whole paper with its answers, as staff see it. */
 export interface KeyedPaper {
   test: { id: string; title: string; policy: string; status: string; durationSeconds: number; questions: number; totalMarks: number; shuffled: boolean };

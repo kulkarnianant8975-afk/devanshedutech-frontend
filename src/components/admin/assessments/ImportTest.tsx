@@ -19,7 +19,7 @@ const KIND: Record<string, string> = {
   NUMERIC: 'number', DATA_SCIENCE: 'data project',
 };
 
-const quickDate = (daysAhead: number, hour: number) => {
+export const quickDate = (daysAhead: number, hour: number) => {
   const d = new Date();
   d.setDate(d.getDate() + daysAhead);
   d.setHours(hour, 0, 0, 0);
