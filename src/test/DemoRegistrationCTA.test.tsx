@@ -4,9 +4,9 @@ import DemoRegistrationCTA from '../components/DemoRegistrationCTA';
 import DemoRegistrationModal from '../components/DemoRegistrationModal';
 
 describe('current hosted demo offer', () => {
- it('uses the current ₹199 link instead of the older ₹999 pages or unavailable custom checkout', () => {
+ it('shows the fee the current Razorpay page charges (₹999) and links to it, not to the unavailable custom checkout', () => {
   render(<DemoRegistrationCTA courseName="Python" />);
-  const link = screen.getByRole('link', {name:/7-day demo · ₹199/});
+  const link = screen.getByRole('link', {name:/7-day demo · ₹999/});
   expect(link).toHaveAttribute('href','https://rzp.io/rzp/ZcTb7FkI');
   expect(link).toHaveAttribute('rel','noopener noreferrer');
  });
@@ -18,7 +18,7 @@ describe('current hosted demo offer', () => {
  });
  it('does not show a fake payment confirmation or load inline checkout in the hosted modal', () => {
   render(<DemoRegistrationModal isOpen onClose={() => {}} />);
-  expect(screen.getByRole('link', {name:/Continue to Razorpay · ₹199/})).toHaveAttribute('href','https://rzp.io/rzp/ZcTb7FkI');
+  expect(screen.getByRole('link', {name:/Continue to Razorpay · ₹999/})).toHaveAttribute('href','https://rzp.io/rzp/ZcTb7FkI');
   expect(screen.getByText(/Already paid/)).toBeInTheDocument();
   expect(screen.queryByText(/You’re registered/)).not.toBeInTheDocument();
   expect(document.querySelector('script[src*="checkout.razorpay.com"]')).toBeNull();
