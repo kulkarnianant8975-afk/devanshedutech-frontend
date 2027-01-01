@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { stageOf, standing } from '../components/admin/assessments/TestsPanel';
 import type { StaffTest } from '../portal/staffApi';
-import { holders } from '../components/admin/assessments/GiveToMore';
+import { closedCopies, holders } from '../components/admin/assessments/GiveToMore';
+import { reopenChoices } from '../components/admin/assessments/OpenAgain';
 
 const test = (over: Partial<StaffTest>): StaffTest => ({
   id: 't', seriesId: 's', courseId: 'c', title: 'T', kind: 'TOPIC_QUIZ', policy: 'STANDARD', status: 'PUBLISHED', closed: false,
@@ -54,5 +55,41 @@ describe('who already has a test, when it is given to more students', () => {
   });
   it('a test nobody has is free to give to all', () => {
     expect(holders(series, 'Python test')).toEqual([]);
+  });
+});
+
+describe('opening a closed test again', () => {
+  const series = [
+    { batchId: 'b50', tests: [{ title: 'Python and SQL exam', status: 'PUBLISHED', closed: true }, { title: 'Other', status: 'PUBLISHED', closed: true }] },
+    { batchId: 'b57', tests: [{ title: 'python and sql exam ', status: 'PUBLISHED', closed: false }] },
+    { batchId: 'b55', tests: [{ title: 'Python and SQL exam', status: 'DRAFT', closed: true }] },
+    { batchId: null, tests: [{ title: 'Python and SQL exam', status: 'CLOSED', closed: true }] },
+  ];
+
+  it('offers only the copies students have and that are closed', () => {
+    expect(closedCopies(series, ' Python and SQL Exam').map(c => c.batchId)).toEqual(['b50', null]);
+    expect(closedCopies(series, 'Nothing like it')).toEqual([]);
+  });
+
+  it('asks who can write only when the answer changes something', () => {
+    expect(reopenChoices({ wrote: 3, notYet: 3 })).toEqual({ onlyEveryone: false, noChoice: false });
+    expect(reopenChoices({ wrote: 6, notYet: 0 })).toEqual({ onlyEveryone: true, noChoice: false });
+    expect(reopenChoices({ wrote: 0, notYet: 6 })).toEqual({ onlyEveryone: false, noChoice: true });
+  });
+});
+
+describe('a test that was opened again after its results went out', () => {
+  const reopened = test({ attempts: 3, resultsReleasedAt: past, closesAt: later, closed: false });
+
+  it('is listed as open, not as finished', () => {
+    expect(stageOf(reopened)).toBe('OPEN');
+    expect(standing(reopened)).toContain('closes ');
+    expect(standing(reopened)).not.toContain('results released');
+  });
+
+  it('is finished again once it has closed', () => {
+    const closedAgain = { ...reopened, closesAt: past, closed: true };
+    expect(stageOf(closedAgain)).toBe('DONE');
+    expect(standing(closedAgain)).toContain('results released');
   });
 });

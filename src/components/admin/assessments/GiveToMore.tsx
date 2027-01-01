@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Send } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, RotateCcw, Send } from 'lucide-react';
 import { toPortalError } from '../../../portal/api';
 import { StaffCourse, StaffTest, TestGiven, fromLocalInput, staffApi, toLocalInput } from '../../../portal/staffApi';
 import { Button, Card, Spinner, cx, formatWhen } from '../../../portal/ui';
 import { quickDate } from './ImportTest';
+import OpenAgain from './OpenAgain';
 
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
@@ -11,6 +12,13 @@ const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:
 export const holders = (series: { batchId?: string | null; tests: { title: string }[] }[], title: string): (string | null)[] => {
   const name = title.trim().toLowerCase();
   return series.filter(s => s.tests.some(t => t.title.trim().toLowerCase() === name)).map(s => s.batchId ?? null);
+};
+
+/** The same-named tests that students already have and that are closed now: each can be opened again. */
+export const closedCopies = <T extends { title: string; status: string; closed: boolean }>(series: { batchId?: string | null; tests: T[] }[], title: string): { batchId: string | null; test: T }[] => {
+  const name = title.trim().toLowerCase();
+  return series.flatMap(s => s.tests.filter(t => t.title.trim().toLowerCase() === name && t.status !== 'DRAFT' && t.closed)
+    .map(test => ({ batchId: s.batchId ?? null, test })));
 };
 
 /**
@@ -24,6 +32,8 @@ const GiveToMore: React.FC<{ test: StaffTest; course: StaffCourse; courses: Staf
   const exam = test.policy !== 'PRACTICE';
   /** null while the chosen course is being looked at. */
   const [has, setHas] = useState<(string | null)[] | null>(null);
+  const [closed, setClosed] = useState<{ batchId: string | null; test: StaffTest }[]>([]);
+  const [reopening, setReopening] = useState<StaffTest | null>(null);
   const [everyone, setEveryone] = useState(false);
   const [batchIds, setBatchIds] = useState<string[]>([]);
   const [opensAt, setOpensAt] = useState<string | null>(null);
@@ -35,12 +45,13 @@ const GiveToMore: React.FC<{ test: StaffTest; course: StaffCourse; courses: Staf
 
   useEffect(() => {
     let stale = false;
-    setHas(null); setBatchIds([]); setProblem('');
+    setHas(null); setClosed([]); setBatchIds([]); setProblem('');
     staffApi.series(target.id)
       .then(series => {
         if (stale) return;
         const h = holders(series, test.title);
         setHas(h);
+        setClosed(closedCopies(series, test.title));
         // With nobody holding it and no batches to tick, the whole course is the only choice; in another course it is the usual one.
         setEveryone(h.length === 0 && (target.batches.length === 0 || target.id !== course.id));
       })
@@ -64,6 +75,8 @@ const GiveToMore: React.FC<{ test: StaffTest; course: StaffCourse; courses: Staf
       setMade(await staffApi.giveTest(test.id, { courseId: target.id, batchIds: whole ? [] : batchIds, opensAt: exam ? opensAt : null, closesAt: exam ? closesAt : null, publish }));
     } catch (err) { setProblem(toPortalError(err).message); } finally { setBusy(''); }
   };
+
+  if (reopening) return <OpenAgain test={reopening} onClose={() => { setReopening(null); setRound(n => n + 1); }} />;
 
   if (made) {
     const names = made.given.map(g => g.batch).filter(Boolean) as string[];
@@ -138,6 +151,17 @@ const GiveToMore: React.FC<{ test: StaffTest; course: StaffCourse; courses: Staf
                 </div>
               )}
             </div>
+          )}
+          {has && closed.length > 0 && (
+            <ul className="mt-2 space-y-1.5" aria-label="Batches where this test is closed">
+              {closed.map(c => (
+                <li key={c.test.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-gray-200 bg-white p-2.5 text-sm text-gray-700">
+                  <span><strong className="text-secondary">{c.batchId ? target.batches.find(b => b.id === c.batchId)?.name ?? 'One batch' : `Every student of ${target.name}`}</strong> already has it, and it is closed
+                    {c.test.closesAt && new Date(c.test.closesAt) <= new Date() ? ` since ${formatWhen(c.test.closesAt)}` : ''}. To let them write it, open it again.</span>
+                  <Button tone="ghost" onClick={() => setReopening(c.test)}><RotateCcw size={15} aria-hidden="true" /> Open it again</Button>
+                </li>
+              ))}
+            </ul>
           )}
         </fieldset>
 

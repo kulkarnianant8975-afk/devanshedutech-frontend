@@ -34,6 +34,9 @@ export interface StaffTest {
 export type TestInput = Pick<StaffTest, 'seriesId' | 'title' | 'kind' | 'policy' | 'opensAt' | 'closesAt' | 'durationSeconds'
   | 'maxAttempts' | 'releaseAt' | 'weight' | 'required' | 'freeAccess' | 'config'>;
 
+/** How many students have a test, and how many of them have written it. `batch` is null when the whole course has it. */
+export interface TestReach { students: number; wrote: number; notYet: number; batch?: string | null; }
+
 export interface StaffSeries {
   id: string; courseId: string; batchId?: string | null; title: string; description?: string | null; module?: string | null;
   topic?: string | null; difficulty?: string | null; status: string; tests: StaffTest[];
@@ -126,6 +129,9 @@ export const staffApi = {
   test: (id: string) => get<StaffTest>(`/tests/${id}`),
   saveTest: (id: string | null, body: TestInput) => (id ? put<StaffTest>(`/tests/${id}`, body) : post<StaffTest>('/tests', body)),
   testAction: (id: string, action: 'publish' | 'unpublish' | 'close' | 'release' | 'unrelease') => post<StaffTest>(`/tests/${id}/${action}`),
+  testReach: (id: string) => get<TestReach>(`/tests/${id}/reach`),
+  /** Opens a closed test again until `closesAt`; with `everyone`, those who wrote it get one more try. */
+  reopenTest: (id: string, body: { closesAt: string | null; everyone: boolean }) => post<StaffTest>(`/tests/${id}/reopen`, body),
   /** Marks every program, query and notebook of a test again, for the students who have finished. */
   remarkLabs: (id: string) => post<{ students: number; answers: number }>(`/tests/${id}/remark-labs`),
   /** Where a photo from a camera-watched exam is served from, for an <img>. */

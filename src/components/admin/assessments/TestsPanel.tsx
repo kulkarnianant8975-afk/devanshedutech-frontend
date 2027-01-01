@@ -12,14 +12,15 @@ import SimpleTest from './SimpleTest';
 import ImportTest from './ImportTest';
 import AnswerKey from './AnswerKey';
 import GiveToMore from './GiveToMore';
+import OpenAgain from './OpenAgain';
 
 const field = 'w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 const KINDS = ['DAILY_PRACTICE', 'TOPIC_QUIZ', 'SECTIONAL', 'MOCK', 'FINAL', 'CODING_CHALLENGE', 'SQL_LAB', 'DATA_SCIENCE_PROJECT'];
 
 const statusChip = (t: StaffTest) => {
   if (t.status === 'DRAFT') return <Chip tone="amber">Draft</Chip>;
-  if (t.resultsReleasedAt) return <Chip tone="green">Results released</Chip>;
-  if (t.closed) return <Chip tone="gray">Closed</Chip>;
+  // A test that was opened again is open, whatever was released the first time.
+  if (t.closed) return t.resultsReleasedAt ? <Chip tone="green">Results released</Chip> : <Chip tone="gray">Closed</Chip>;
   if (t.opensAt && new Date(t.opensAt).getTime() > Date.now()) return <Chip tone="blue">Scheduled</Chip>;
   return <Chip tone="orange">Open</Chip>;
 };
@@ -33,8 +34,7 @@ export const stageOf = (t: StaffTest): Stage => {
   if (t.inProgress > 0) return 'LIVE';
   if (t.awaitingReview > 0) return 'TODO';
   if (t.policy === 'PRACTICE') return t.closed ? 'DONE' : 'PRACTICE';
-  if (t.resultsReleasedAt) return 'DONE';
-  if (t.closed) return 'TODO';
+  if (t.closed) return t.resultsReleasedAt ? 'DONE' : 'TODO';
   if (notYetOpen(t)) return 'SOON';
   return 'OPEN';
 };
@@ -61,8 +61,7 @@ export const standing = (t: StaffTest): string => {
   if (t.attempts === 0) parts.push('nobody has started yet');
   if (t.awaitingReview > 0) parts.push(`${n(t.awaitingReview, 'paper has', 'papers have')} answers for you to mark`);
   if (t.policy !== 'PRACTICE') {
-    if (t.resultsReleasedAt) parts.push('results released');
-    else if (t.closed) parts.push('results not released yet');
+    if (t.closed) parts.push(t.resultsReleasedAt ? 'results released' : 'results not released yet');
     else if (notYetOpen(t)) parts.push(`opens ${formatWhen(t.opensAt)}`);
     else if (t.closesAt) parts.push(`closes ${formatWhen(t.closesAt)}`);
   }
@@ -302,6 +301,7 @@ const TestRunner: React.FC<{ course: StaffCourse; courses: StaffCourse[]; test: 
   const [error, setError] = useState('');
   const [round, setRound] = useState(0);
   const [giving, setGiving] = useState(false);
+  const [reopening, setReopening] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -325,6 +325,7 @@ const TestRunner: React.FC<{ course: StaffCourse; courses: StaffCourse[]; test: 
 
   if (open) return <AttemptReview attemptId={open} canGrade={canGrade} canManage={canManage} onBack={() => { setOpen(null); load(); }} />;
   if (giving) return <GiveToMore test={test} course={course} courses={courses} onClose={() => setGiving(false)} />;
+  if (reopening) return <OpenAgain test={test} onClose={opened => { setReopening(false); if (opened) setTest(opened); load(); }} />;
 
   const practice = test.policy === 'PRACTICE';
   const list = rows ?? [];
@@ -366,7 +367,7 @@ const TestRunner: React.FC<{ course: StaffCourse; courses: StaffCourse[]; test: 
           <ol className="mt-4 grid gap-2 sm:grid-cols-3" aria-label="Steps of this test">
             {['Students write the test', 'You mark written answers', 'You release the results'].map((label, i) => {
               const n = i + 1;
-              const done = n < step || (n === 3 && !!test.resultsReleasedAt);
+              const done = n < step || (n === 3 && test.closed && !!test.resultsReleasedAt);
               const now = n === step && !done;
               return (
                 <li key={label} aria-current={now ? 'step' : undefined}
@@ -389,6 +390,7 @@ const TestRunner: React.FC<{ course: StaffCourse; courses: StaffCourse[]; test: 
 
         {canManage && (
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+            {test.status !== 'DRAFT' && test.closed && <button type="button" className={quiet} title="Let students write this test again: those who missed it, or everyone" onClick={() => setReopening(true)}>Open it again</button>}
             {test.status !== 'DRAFT' && <button type="button" className={quiet} title="Give this same test to another batch, or to the students of another course" onClick={() => setGiving(true)}>Give to more students</button>}
             {test.status === 'PUBLISHED' && !test.closed && practice && list.length > 0 && <button type="button" className={quiet} onClick={() => action('close', 'Close this test now? Anyone still sitting it is submitted with what they have saved.')}>Close the test</button>}
             {canGrade && finished > 0 && (
@@ -471,6 +473,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; courses?: StaffCourse[]; canMa
   const [importing, setImporting] = useState(false);
   const [keyOf, setKeyOf] = useState<StaffTest | null>(null);
   const [giving, setGiving] = useState<StaffTest | null>(null);
+  const [reopening, setReopening] = useState<StaffTest | null>(null);
   const [newSeries, setNewSeries] = useState({ title: '', batchId: '' });
   const [seriesBoard, setSeriesBoard] = useState<{ id: string; board: Board } | null>(null);
   const [packs, setPacks] = useState<ContentPack[]>([]);
@@ -510,6 +513,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; courses?: StaffCourse[]; canMa
   }
   if (keyOf) return <AnswerKey test={keyOf} onClose={() => setKeyOf(null)} />;
   if (giving) return <GiveToMore test={giving} course={course} courses={courses} onClose={() => { setGiving(null); load(); }} />;
+  if (reopening) return <OpenAgain test={reopening} onClose={() => { setReopening(null); load(); }} />;
   if (importing) return <ImportTest course={course} onClose={() => { setImporting(false); load(); }} />;
   if (editing) return <TestEditor course={course} courses={courses} series={editing.series} test={editing.test} onClose={() => { setEditing(null); load(); }} />;
   if (running) return <TestRunner course={course} courses={courses} test={running} canManage={canManage} canGrade={canGrade} onClose={() => { setRunning(null); load(); }} />;
@@ -569,6 +573,7 @@ const TestsPanel: React.FC<{ course: StaffCourse; courses?: StaffCourse[]; canMa
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <button type="button" className={quiet} onClick={() => setKeyOf(t)} title="Every question of this test with its correct answer">Questions &amp; answers</button>
                   {canManage && t.status !== 'DRAFT' && <button type="button" className={quiet} onClick={() => editTest(s, t)} title="Change the dates or the settings">Edit</button>}
+                  {canManage && t.status !== 'DRAFT' && t.closed && <button type="button" className={quiet} onClick={() => setReopening(t)} title="Let students write this test again: those who missed it, or everyone">Open it again</button>}
                   {canManage && t.status !== 'DRAFT' && <button type="button" className={quiet} onClick={() => setGiving(t)} title="Give this same test to another batch, or to the students of another course">Give to more students</button>}
                   {t.status === 'DRAFT'
                     ? canManage && <Button onClick={() => editTest(s, t)}>Finish and give</Button>
